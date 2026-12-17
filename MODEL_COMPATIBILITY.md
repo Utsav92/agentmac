@@ -6,11 +6,11 @@
 | Qwen3 0.6B 4-bit | language | 351 MB | Apache-2.0 | Run: load, stream, cancel, unload |
 | SmolVLM2 500M | vision | 1,020 MB | Apache-2.0 | Run: image description |
 | BGE Small EN v1.5 | embedding | 135 MB | MIT | Run: including download + verify + delete through the app's downloader |
-| Whisper Base (Core ML) | speech | 150 MB | MIT weights, Apache-2.0 tokenizer | Integrated, manifest checked against the hub, **not run** |
-| Qwen2.5 1.5B Instruct 4-bit | language | 880 MB | Apache-2.0 | Listed, **not run** |
-| Qwen3 4B 4-bit | language | 2,279 MB | Apache-2.0 | Listed, **not run** |
-| Qwen2.5-VL 3B 4-bit | vision | 3,090 MB | Qwen Research License (**non-commercial**) | Listed, **not run** |
-| Gemma 3 4B IT QAT 4-bit | vision | 3,035 MB | Gemma Terms of Use (check before use) | Listed, **not run** |
+| Whisper Base (Core ML) | speech | 150 MB | MIT weights, Apache-2.0 tokenizer | Run: download, verify, load, transcribed synthesized speech correctly (live microphone not tested) |
+| Qwen2.5 1.5B Instruct 4-bit | language | 880 MB | Apache-2.0 | Run: download, load, text generation |
+| Qwen3 4B 4-bit | language | 2,279 MB | Apache-2.0 | Run: download, load, text generation |
+| Qwen2.5-VL 3B 4-bit | vision | 3,090 MB | Qwen Research License (**non-commercial**) | Run: download, load, identified a zebra photo |
+| Gemma 3 4B IT QAT 4-bit | vision | 3,035 MB | Gemma Terms of Use (check before use) | Run: download, load, identified a zebra photo |
 
 Known issue: in mlx-swift-lm 2.31.3 a repetition penalty crashes generation when image tokens are present, so AgentMac disables it for image prompts.
 

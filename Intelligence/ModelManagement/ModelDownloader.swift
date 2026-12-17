@@ -131,8 +131,13 @@ actor ModelDownloader {
             let end = min(offset + chunk, f.size) - 1
             req.setValue("bytes=\(offset)-\(end)", forHTTPHeaderField: "Range")
             req.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-            let (data, resp) = try await URLSession.shared.data(for: req)
-            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let request = req
+            let (data, code) = try await Self.withRetries {
+                let (data, resp) = try await URLSession.shared.data(for: request)
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                if code == 429 || (500...599).contains(code) { throw URLError(.badServerResponse) }
+                return (data, code)
+            }
             if code == 200, data.count == f.size { try handle.truncate(atOffset: 0); try handle.write(contentsOf: data); offset = f.size }
             else if code == 206, !data.isEmpty { try handle.write(contentsOf: data); offset += data.count }
             else { throw AgentError.failed("Download of \(f.path) failed (HTTP \(code)).") }
@@ -140,6 +145,17 @@ actor ModelDownloader {
         }
         try handle.close()
         try fm.moveItem(at: part, to: dest)
+    }
+
+    /// A multi-gigabyte download should survive a dropped connection. Retries network errors with backoff; never retries a cancellation.
+    static func withRetries<T: Sendable>(attempts: Int = 6, baseDelay: Duration = .seconds(1), _ body: @Sendable () async throws -> T) async throws -> T {
+        for attempt in 0..<(attempts - 1) {
+            do { return try await body() }
+            catch let e as URLError where e.code != .cancelled {
+                try await Task.sleep(for: baseDelay * (1 << attempt))
+            }
+        }
+        return try await body()
     }
 
     func verifyInstalled(_ m: ModelDescriptor) async throws -> Bool {

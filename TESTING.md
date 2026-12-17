@@ -5,7 +5,8 @@
 | `Scripts/test.sh` | Unit, safety, integration (real OCR, Foundation Models and MLX where available), acceptance scenarios |
 | `TEST_RUNNER_AGENTMAC_NET=1 Scripts/test.sh` | Also downloads BGE (~135 MB) through the real downloader |
 | `TEST_RUNNER_AGENTMAC_SNAPSHOTS=/out/dir Scripts/test.sh` | Also renders main screens to PNG (text on Liquid Glass renders dark offscreen; that is a capture artifact) |
-| `TEST_RUNNER_AGENTMAC_WHISPER=1 Scripts/test.sh` | Also downloads Whisper Base (~150 MB) and transcribes speech synthesized with `say`. **Not yet run** |
+| `TEST_RUNNER_AGENTMAC_WHISPER=1 Scripts/test.sh` | Also downloads Whisper Base (~150 MB) and transcribes speech synthesized with `say` |
+| `TEST_RUNNER_AGENTMAC_ALL_MODELS=1 Scripts/test.sh` | Also downloads the four larger catalog models (~9 GB) and checks a real answer from each |
 | `Scripts/benchmark.sh` | Performance measurements |
 | `xcodebuild -project AgentMac.xcodeproj -scheme AgentMacUI test` | XCUITests. They take over the pointer. **Written and compiling, not yet run** |
 

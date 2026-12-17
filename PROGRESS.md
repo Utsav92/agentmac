@@ -17,7 +17,7 @@ Phases 1–9 implemented. Phase 10 (release) is partial: docs and benchmarks don
 - Folder organization: preview, approval, move, verify, undo; rejection leaves files untouched
 - Markdown report workflow with approval and saved-file verification
 - Out-of-scope actions refused before an approval is shown; emergency stop with an approval open
-- MLX text (Qwen3 0.6B), vision (SmolVLM2 500M), embeddings (BGE small)
+- Every model in the catalog, downloaded and run: see MODEL_COMPATIBILITY.md
 - Model download → hash verification → load → delete (opt-in network test, run once)
 - Main screens rendered offscreen and inspected (home, approval, chat, models, organizer, settings)
 
@@ -31,7 +31,7 @@ Needs a person at the Mac:
 - [ ] Push-to-talk voice (Microphone + Speech Recognition)
 - [ ] Reading and pressing controls in another app (Accessibility); gated test is ready
 - [ ] XCUITests (compile, never run)
-- [ ] Whisper transcription (integrated; model not downloaded yet; end-to-end test is ready)
+- [ ] Whisper with a live microphone (file transcription is verified)
 - [ ] Person/cat/dog bounding boxes on a real photo (detectors are wired in; no suitable test photo has been run)
 - [ ] Signing and notarization
 
@@ -46,7 +46,6 @@ See ROADMAP.md.
 - `AXChangeObserver` is not wired into the UI
 - Global shortcut is chosen from presets
 - A run of a Shortcut cannot be verified by AgentMac
-- Four catalog models are listed but have not been run (MODEL_COMPATIBILITY.md)
 
 ## Model dependencies
 

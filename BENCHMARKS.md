@@ -26,4 +26,4 @@ Generated 17 Dec 2026 at 1:03 PM by `Scripts/benchmark.sh` on Version 27.0 (Bu
 
 ## Not measured
 
-Energy impact, command-palette open latency, live screen-capture latency, speech latency, and any model marked "not run" in MODEL_COMPATIBILITY.md.
+Energy impact, command-palette open latency, live screen-capture latency, speech latency, and detailed throughput for models other than those in the table above.
