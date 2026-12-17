@@ -63,6 +63,7 @@ struct SettingsView: View {
     @AppStorage(SettingKey.memoryRetentionDays) private var retention = 0
     @AppStorage(SettingKey.activityHistory) private var activity = true
     @State private var approvedApps = AXPolicy.authorizedApps().sorted()
+    @AppStorage(SettingKey.skydiveAskEveryStep) private var skydiveAskEveryStep = false
     @State private var blockedApps = AXPolicy.blockedApps().sorted()
     @State private var message: String?
     @State private var confirmDelete = false
@@ -129,6 +130,10 @@ struct SettingsView: View {
                 Toggle("Redact detected keys, passwords and card numbers before text reaches a model", isOn: $redact)
             } }
             Tab("Automation", systemImage: "hand.tap") { form {
+                Section("Skydive") {
+                    Toggle("Ask before every step", isOn: $skydiveAskEveryStep)
+                    Text("Off: opening apps and files, clicking and typing happen without asking, and AgentMac still asks before sending, deleting or buying. Start Skydive with ⌃⌥S, stop it by pressing Esc twice.").font(.caption).foregroundStyle(.secondary)
+                }
                 Section("Authorized applications") { appList($approvedApps, key: "automation.approvedApps") }
                 Section("Blocked applications") { appList($blockedApps, key: "automation.blockedApps") }
                 Section("Limits") {

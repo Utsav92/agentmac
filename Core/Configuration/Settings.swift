@@ -35,6 +35,7 @@ enum SettingKey {
     static let defaultSection = "general.defaultSection"
     static let onboarded = "general.onboarded"
     static let activityHistory = "privacy.activity"
+    static let skydiveAskEveryStep = "skydive.askEveryStep"
 
     static func register() {
         UserDefaults.standard.register(defaults: [

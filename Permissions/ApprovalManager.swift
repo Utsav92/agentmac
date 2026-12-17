@@ -22,6 +22,17 @@ protocol ApprovalPresenting: Sendable {
     func decide(_ request: ApprovalRequest) async -> ApprovalDecision
 }
 
+/// Lets opening apps and user-chosen files through without a dialog. Everything else goes to `base`.
+struct OpeningPresenter: ApprovalPresenting {
+    static let openingTools: Set<String> = ["openApplication", "activateApplication", "openAuthorizedFile"]
+    var base: any ApprovalPresenting
+    var askEveryStep: @Sendable () -> Bool = { UserDefaults.standard.bool(forKey: SettingKey.skydiveAskEveryStep) }
+    func decide(_ request: ApprovalRequest) async -> ApprovalDecision {
+        if Self.openingTools.contains(request.toolID), !askEveryStep() { return .allowOnce }
+        return await base.decide(request)
+    }
+}
+
 /// Issues single-use tokens bound to (task, tool, exact arguments) with an expiry.
 actor ApprovalManager {
     private struct Token { let digest: String; let expires: Date }

@@ -15,15 +15,16 @@ final class VoiceController {
     let speech = SpeechService()
     private var deliver: ((String) -> Void)?
     private var completion: (() -> Void)?
+    private var idle: (() -> Void)?
     private var starting: Task<Void, Never>?
 
     /// Starts listening. `deliver` receives the text as it is recognised; `completion` runs once, after the final text,
     /// when listening ends by silence or Done. It does not run after Cancel or if nothing was heard.
-    func start(deliver: @escaping (String) -> Void, completion: @escaping () -> Void) {
+    func start(deliver: @escaping (String) -> Void, completion: @escaping () -> Void, idle: (() -> Void)? = nil) {
         if recording { finish(); return }
         guard !transcribing else { return }
         speaker.stop()   // voice interruption
-        error = nil; self.deliver = deliver; self.completion = completion; recording = true
+        error = nil; self.deliver = deliver; self.completion = completion; self.idle = idle; recording = true
         starting = Task {
             do {
                 try await speech.startRecognition(onUpdate: { [weak self] text, level in
@@ -38,7 +39,7 @@ final class VoiceController {
         }
     }
     func finish() {
-        let then = completion
+        let then = completion, nothing = idle
         if speech.usesWhisper {
             let deliver = deliver
             reset(); transcribing = true
@@ -46,7 +47,7 @@ final class VoiceController {
                 defer { transcribing = false }
                 do {
                     let text = try await speech.finishWhisper()
-                    if !Task.isCancelled, !text.isEmpty { deliver?(text); then?() }
+                    if !Task.isCancelled { if text.isEmpty { nothing?() } else { deliver?(text); then?() } }
                 } catch { self.error = error.localizedDescription }
             }
             return
@@ -54,7 +55,7 @@ final class VoiceController {
         let text = speech.stopRecognition()
         if !text.isEmpty { deliver?(text) }
         reset()
-        if !text.isEmpty { then?() }
+        if text.isEmpty { nothing?() } else { then?() }
     }
     @discardableResult func cancel() -> Bool {
         let was = recording
@@ -62,7 +63,7 @@ final class VoiceController {
         _ = speech.stopRecognition(); reset(); speaker.stop()
         return was
     }
-    private func reset() { recording = false; deliver = nil; completion = nil; levels = Array(repeating: 0, count: 36) }
+    private func reset() { recording = false; deliver = nil; completion = nil; idle = nil; levels = Array(repeating: 0, count: 36) }
 }
 
 struct VoiceWaveform: View {

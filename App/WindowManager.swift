@@ -7,7 +7,7 @@ final class FloatingPanel: NSPanel {
 }
 
 enum HotKeyPreset: String, CaseIterable, Identifiable {
-    case optionSpace = "⌥ Space", controlSpace = "⌃ Space", optionShiftSpace = "⌥⇧ Space", commandShiftA = "⌘⇧ A", controlOptionV = "⌃⌥ V", controlOptionSpace = "⌃⌥ Space"
+    case optionSpace = "⌥ Space", controlSpace = "⌃ Space", optionShiftSpace = "⌥⇧ Space", commandShiftA = "⌘⇧ A", controlOptionV = "⌃⌥ V", controlOptionSpace = "⌃⌥ Space", controlOptionS = "⌃⌥ S"
     var id: String { rawValue }
     var combo: (key: Int, mods: Int) {
         switch self {
@@ -17,6 +17,7 @@ enum HotKeyPreset: String, CaseIterable, Identifiable {
         case .commandShiftA: (kVK_ANSI_A, cmdKey | shiftKey)
         case .controlOptionV: (kVK_ANSI_V, controlKey | optionKey)
         case .controlOptionSpace: (kVK_Space, controlKey | optionKey)
+        case .controlOptionS: (kVK_ANSI_S, controlKey | optionKey)
         }
     }
 }
@@ -78,6 +79,10 @@ final class WindowManager {
             if got != preferred { hotKeyProblem = "\(preferred.rawValue) is taken by another app. Using \(got.rawValue)." }
         } else { hotKeyProblem = "No global shortcut could be registered. Use the menu bar icon." }
         let voice = HotKeyPreset(rawValue: d.string(forKey: SettingKey.voiceHotKey) ?? "") ?? .controlOptionV
+        HotKeyCenter.shared.register(id: 3, .controlOptionS) { [weak self] in
+            guard let app = self?.app else { return }
+            if app.skydive.phase == .off { app.startSkydive() } else { app.skydive.close() }
+        }
         HotKeyCenter.shared.register(id: 2, voice) { [weak self] in self?.showMain(); self?.app?.startVoice() }
     }
 

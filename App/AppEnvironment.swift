@@ -62,6 +62,7 @@ final class AppModel {
     let permissions: PermissionManager
     let approvalCenter = ApprovalCenter()
     let voice = VoiceController()
+    let skydive: SkydiveController
     let screen: ScreenModel
     let models: ModelsModel
 
@@ -90,6 +91,10 @@ final class AppModel {
         section = AppSection(rawValue: UserDefaults.standard.string(forKey: SettingKey.defaultSection) ?? "") ?? .home
         privateSession = UserDefaults.standard.bool(forKey: SettingKey.privateSession)
         let downloader = deps.downloader
+        skydive = SkydiveController(router: deps.router) { id in
+            guard let m = ModelCatalog.find(id), m.kind == .speech, downloader.isInstalled(m) else { return nil }
+            return downloader.directory(m)
+        }
         voice.modelDirectory = { id in
             guard let m = ModelCatalog.find(id), m.kind == .speech, downloader.isInstalled(m) else { return nil }
             return downloader.directory(m)
@@ -164,6 +169,7 @@ final class AppModel {
         work?.cancel(); work = nil
         approvalCenter.rejectAll()
         _ = voice.cancel()
+        if skydive.phase == .working { skydive.stopTask() }
         busy = false; streaming = nil
     }
     /// Emergency stop: cancels the task, rejects open approvals and invalidates issued tokens.
@@ -335,7 +341,7 @@ final class AppModel {
         if limit > 0 { for i in plan.steps.indices where plan.steps[i].tool != "moveApprovedFiles" { plan.steps[i].timeout = min(plan.steps[i].timeout, limit) } }
         task = RunningTask(goal: plan.goal, steps: plan.steps.map { .init(id: $0.id, tool: $0.tool, status: resume?.outputs[$0.id] == nil ? "pending" : "completed earlier", detail: $0.expectedResult) })
         WindowManager.shared.showOverlay(self)
-        let engine = deps.engine(presenter: approvalCenter, maxSteps: maxSteps)
+        let engine = deps.engine(presenter: OpeningPresenter(base: approvalCenter), maxSteps: maxSteps)
         lastTaskID = id
         let outcome = await engine.run(plan, scope: scope, taskID: id, resume: resume) { [weak self] e in await self?.apply(e) }
         task = nil
@@ -365,6 +371,11 @@ final class AppModel {
             deps.log("undo", "Undid \(r.undone) file operations")
             return r.summary
         } catch { return error.localizedDescription }
+    }
+
+    func startSkydive() {
+        _ = voice.cancel()   // one listener at a time
+        skydive.start()
     }
 
     func startVoice() {

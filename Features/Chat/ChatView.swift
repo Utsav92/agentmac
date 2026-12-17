@@ -188,6 +188,8 @@ struct AgentCommandBar: View {
                         .help("Attach files or a folder").accessibilityLabel("Attach files or a folder").accessibilityIdentifier("composer.attach")
                     Button { app.section = .screen; WindowManager.shared.showMain() } label: { Image(systemName: "camera.viewfinder") }
                         .help("Attach a screen capture").accessibilityLabel("Attach a screen capture")
+                    Button { app.startSkydive() } label: { Image(systemName: "airplane") }
+                        .help("Skydive: talk and AgentMac works your apps (⌃⌥S)").accessibilityLabel("Start Skydive")
                     TextField(placeholder, text: $app.draft, axis: .vertical)
                         .textFieldStyle(.plain).lineLimit(1...8).font(.body).focused($focused)
                         .onSubmit { app.send() }

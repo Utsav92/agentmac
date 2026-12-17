@@ -7,6 +7,7 @@ struct MenuBarContent: View {
         Button("Open AgentMac") { go(app.section) }
         Divider()
         Button("Ask About Screen") { go(.screen) }
+        Button("Start Skydive") { app.startSkydive() }
         Button("Start Voice Command") { go(.chat); app.startVoice() }
         Button("Analyze Selected Files") { go(.chat); app.pickAttachments() }
         Divider()
