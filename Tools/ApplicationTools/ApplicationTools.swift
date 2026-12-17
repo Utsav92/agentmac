@@ -9,6 +9,12 @@ enum ApplicationTools {
         return id
     }
 
+    static func checkLaunch(_ a: ToolArguments) throws -> String {
+        let id = try a.str("bundleID")
+        try AXPolicy.checkLaunch(id, blocked: AXPolicy.blockedApps())
+        return id
+    }
+
     static let authorizedApps = DocumentTools.read("getAuthorizedApplications", "List Authorized Applications", "List apps the user has authorized for automation.", input: [], output: ["text"], capabilities: [],
         run: { _, _ in
             let apps = AXPolicy.authorizedApps().sorted()
@@ -34,18 +40,18 @@ enum ApplicationTools {
              previewer: { a, c in try preview(a, c) }, executor: run, verifier: verify)
     }
 
-    static let openApp = act("openApplication", "Open Application", "Launch an authorized application.", input: [.req("bundleID")], risk: .reversibleChange, caps: [.appLaunch],
-        preview: { a, _ in ChangePreview(summary: "Open application", targetApp: try checkApp(a), consequences: "The application is launched.") },
-        run: { a, c in let id = try checkApp(a); try await c.services.apps.open(bundleID: id); return ToolOutput(summary: "Opened \(id)") },
+    static let openApp = act("openApplication", "Open Application", "Launch an application, after the user approves.", input: [.req("bundleID")], risk: .reversibleChange, caps: [.appLaunch],
+        preview: { a, _ in ChangePreview(summary: "Open application", targetApp: try checkLaunch(a), consequences: "The application is launched.") },
+        run: { a, c in let id = try checkLaunch(a); try await c.services.apps.open(bundleID: id); return ToolOutput(summary: "Opened \(id)") },
         verify: { a, _, c in
             let id = try a.str("bundleID")
             guard await c.services.apps.isRunning(bundleID: id) else { throw AgentError.verificationFailed("\(id) is not running") }
             return .ok("\(id) is running")
         })
 
-    static let activateApp = act("activateApplication", "Activate Application", "Bring an authorized application to the front.", input: [.req("bundleID")], risk: .reversibleChange, caps: [.appLaunch],
-        preview: { a, _ in ChangePreview(summary: "Bring application to front", targetApp: try checkApp(a), consequences: "Window focus changes.") },
-        run: { a, c in let id = try checkApp(a); try await c.services.apps.activate(bundleID: id); return ToolOutput(summary: "Activated \(id)") },
+    static let activateApp = act("activateApplication", "Activate Application", "Bring an application to the front, after the user approves.", input: [.req("bundleID")], risk: .reversibleChange, caps: [.appLaunch],
+        preview: { a, _ in ChangePreview(summary: "Bring application to front", targetApp: try checkLaunch(a), consequences: "Window focus changes.") },
+        run: { a, c in let id = try checkLaunch(a); try await c.services.apps.activate(bundleID: id); return ToolOutput(summary: "Activated \(id)") },
         verify: { a, _, c in
             let id = try a.str("bundleID"), front = await c.services.apps.frontmostBundleID()
             guard front == id else { throw AgentError.verificationFailed("the frontmost app is \(front ?? "unknown"), not \(id)") }

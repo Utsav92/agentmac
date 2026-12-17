@@ -132,6 +132,19 @@ final class AppModel {
         return p.runModal() == .OK ? p.url : nil
     }
 
+    static func pickItemToOpen(_ kind: OpenRequest.FileKind) -> URL? {
+        let p = NSOpenPanel()
+        p.canChooseFiles = kind != .folder; p.canChooseDirectories = kind == .folder
+        switch kind {
+        case .image: p.allowedContentTypes = [.image]; p.message = "Choose the image to open."
+        case .pdf: p.allowedContentTypes = [.pdf]; p.message = "Choose the PDF to open."
+        case .folder: p.message = "Choose the folder to open."
+        case .any: p.message = "Choose the file to open."
+        }
+        NSApp.activate()
+        return p.runModal() == .OK ? p.url : nil
+    }
+
     private func append(_ item: ChatItem) {
         items.append(item)
         guard !privateSession else { return }
@@ -206,7 +219,7 @@ final class AppModel {
 
         var intent = IntentClassifier.classify(text, attachments: files.count)
         let images = files.filter { DocumentExtractor.imageExts.contains($0.pathExtension.lowercased()) }
-        if let image = images.first, files.count == 1, intent != .report { try await screen.open(image); intent = .screen }
+        if let image = images.first, files.count == 1, intent != .report, intent != .openApplication { try await screen.open(image); intent = .screen }
 
         switch intent {
         case .screen:
@@ -215,7 +228,19 @@ final class AppModel {
             }
             let answer = try await screen.answer(text, onToken: tokenSink())
             finishAnswer(.init(text: answer, citations: [], warnings: []))
-        case .organizeFolder, .report, .openApplication:
+        case .openApplication:
+            var targets = urls
+            let request = try OpenRequest.parse(text, apps: OpenRequest.installedApps())
+            if let kind = request.file, targets.isEmpty {
+                guard let picked = Self.pickItemToOpen(kind) else {
+                    append(.init(role: .assistant, text: "You didn't pick anything, so I didn't open anything.")); return
+                }
+                targets = [picked]
+            }
+            let input = PlanningInput(request: text, files: targets, approvedApps: [])
+            guard let plan = try TaskPlanner.template(intent, input) else { return }
+            report(await execute(plan, scope: permissions.scope(read: targets, write: [])))
+        case .organizeFolder, .report:
             var target = folder
             if target == nil, intent == .organizeFolder { target = Self.pickFolder("Choose the folder AgentMac should organize. You will review every move before it happens.") }
             if target == nil, intent == .report { target = Self.pickFolder("Choose where the report should be saved.") }

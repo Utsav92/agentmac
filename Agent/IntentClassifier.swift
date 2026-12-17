@@ -10,6 +10,7 @@ enum IntentClassifier {
         let t = text.lowercased()
         func has(_ p: String) -> Bool { t.range(of: p, options: .regularExpression) != nil }
         if has(#"\b(organi[sz]e|tidy|clean up|sort)\b.*\b(folder|downloads|files|desktop|directory)\b"#) { return .organizeFolder }
+        if has(#"^\s*((hey|please|can you|could you)[, ]+)*(open|launch)\b"#) { return .openApplication }
         if hasScreenshot || has(#"\b(on my screen|this window|visible|screenshot)\b"#) { return .screen }
         if has(#"\b(create|write|generate|make|save)\b.*\breport\b"#), attachments > 0 { return .report }
         if has(#"\b(compare|contrast|contradictions?|differences?)\b"#), attachments >= 2 { return .compare }

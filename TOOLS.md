@@ -26,7 +26,7 @@ Risk: **0** informational, **1** scoped read, **2** reversible change (approval)
 | `saveWorkflow` | 2 | Save a workflow definition |
 | `requestUserApproval` | 2 | Explicit checkpoint; grants nothing to other steps |
 | `undoSupportedAction` | 2 | Reverse an earlier task's file operations |
-| `openApplication`, `activateApplication`, `openAuthorizedFile` | 2 | Launch/activate/open |
+| `openApplication`, `activateApplication`, `openAuthorizedFile` | 2 | Launch or activate any app that is not blocked; open an attached or picked file |
 | `moveToTrash` | 3 | Trash, never permanent deletion, undoable |
 | `activateApprovedControl` | 3 | Press one named control via Accessibility |
 | `setApprovedTextField` | 3 | Set one non-secure text field via Accessibility |

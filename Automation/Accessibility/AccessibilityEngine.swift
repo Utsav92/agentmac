@@ -49,6 +49,10 @@ enum AXPolicy {
     static func blockedApps() -> Set<String> {
         Set(UserDefaults.standard.stringArray(forKey: "automation.blockedApps") ?? [])
     }
+    /// Launching or focusing an app is gated by the per-action approval dialog, not by the automation allowlist.
+    static func checkLaunch(_ bundleID: String, blocked: Set<String>) throws {
+        try check(bundleID, approved: [bundleID], blocked: blocked)
+    }
     static func check(_ bundleID: String, approved: Set<String>, blocked: Set<String>) throws {
         if forbiddenBundles.contains(bundleID) { throw AgentError.manualHandoff("\(bundleID) handles security or system consent. Please do this step yourself.") }
         if blocked.contains(bundleID) { throw AgentError.permissionDenied("\(bundleID) is on your blocked list.") }

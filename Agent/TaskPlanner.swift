@@ -39,11 +39,16 @@ struct TaskPlanner: Sendable {
         case .search:
             return AgentPlan(goal: input.request, steps: [.init(id: "step-1", tool: "searchIndexedFiles", arguments: ["query": .string(input.request)], expectedResult: "Matching passages")])
         case .openApplication:
-            let name = input.request.replacingOccurrences(of: #"(?i)^\s*(open|launch|start)\s+"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
-            guard let app = input.approvedApps.first(where: { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) else {
-                throw AgentError.permissionDenied("“\(name)” is not an authorized application. You can add it in Settings → Automation.")
+            let request = try OpenRequest.parse(input.request, apps: OpenRequest.installedApps())
+            var steps: [PlanStep] = []
+            func add(_ tool: String, _ args: ToolArguments, _ expected: String) {
+                let previous = steps.last.map { [$0.id] } ?? []
+                steps.append(.init(id: "step-\(steps.count + 1)", tool: tool, arguments: args, dependsOn: previous, expectedResult: expected, timeout: 30))
             }
-            return AgentPlan(goal: input.request, steps: [.init(id: "step-1", tool: "openApplication", arguments: ["bundleID": .string(app.id)], expectedResult: "\(app.name) is running", timeout: 30)])
+            for app in request.apps { add("openApplication", ["bundleID": .string(app.id)], "\(app.name) is running") }
+            for f in (input.files + (input.folder.map { [$0] } ?? [])).prefix(5) { add("openAuthorizedFile", ["path": path(f)], "\(f.lastPathComponent) is opened") }
+            guard !steps.isEmpty else { throw AgentError.precondition("Tell me what to open: an app name, or attach the file.") }
+            return AgentPlan(goal: input.request, steps: steps)
         case .screen, .chat: return nil
         }
     }
