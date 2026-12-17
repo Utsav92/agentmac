@@ -1,0 +1,30 @@
+# AgentMac
+
+**Your Mac. Your intelligence.** A local-first AI desktop agent for macOS 26+ on Apple Silicon: cited document answers, screenshot understanding, approval-gated file organization, reusable workflows and on-device voice input.
+
+## Quick start
+
+```bash
+Scripts/demo.sh         # build and launch with isolated data + synthetic sample files
+Scripts/test.sh         # unit, safety, integration and acceptance tests
+Scripts/benchmark.sh    # measure on your Mac -> Benchmarks/results.md
+open AgentMac.xcodeproj # or work in Xcode, scheme "AgentMac"
+```
+
+Needs Xcode 26+ (developed on Xcode 27.3, macOS 27.0, M5 Pro). The default model is Apple's on-device Foundation Model, so no download is needed when Apple Intelligence is enabled.
+
+## Try it (demo mode)
+
+Sample files are in `.build/demo/files`.
+
+1. Attach the three PDFs in `Papers/`, ask **"Summarize these three PDF documents"**.
+2. Attach `Downloads/screenshot_001.png`, ask **"What does this error message mean?"**
+3. Attach the `Downloads/` folder, ask **"Organize this folder"**. Review the moves, allow, then undo from Activity.
+
+## What has been verified
+
+See [PROGRESS.md](PROGRESS.md). Features that need a macOS privacy grant (screen capture, Accessibility control, microphone) are implemented but have **not** been exercised end to end yet.
+
+## Documentation
+
+[Setup](SETUP.md) · [Architecture](ARCHITECTURE.md) · [Agent design](AGENT_DESIGN.md) · [Tools](TOOLS.md) · [Workflows](WORKFLOWS.md) · [Models](MODELS.md) · [Model compatibility](MODEL_COMPATIBILITY.md) · [Permissions](PERMISSIONS.md) · [Security](SECURITY.md) · [Privacy](PRIVACY.md) · [Database](DATABASE.md) · [Testing](TESTING.md) · [Benchmarks](BENCHMARKS.md) · [Distribution](DISTRIBUTION.md) · [Roadmap](ROADMAP.md) · [Progress](PROGRESS.md)
