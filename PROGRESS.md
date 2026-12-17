@@ -9,7 +9,9 @@ Phases 1–9 implemented. Phase 10 (release) is partial: docs and benchmarks don
 ## Completed and verified by running it
 
 - Debug and Release builds; app launches in demo mode and idles at ~0% CPU, ~190 MB
-- 112 tests passing on the final code, 4 opt-in/gated skipped
+- Unit, safety, integration and acceptance tests passing (opt-in and permission-gated tests skipped by default)
+- Resume of a failed task after a simulated relaunch: finished steps not repeated, approval asked again, undone tasks refused
+- Image search by content: photos with neutral file names found by "zebra" and "penguin"
 - Cited multi-PDF summary with the Apple Foundation Model
 - Screenshot file → OCR → answer
 - Folder organization: preview, approval, move, verify, undo; rejection leaves files untouched
@@ -29,6 +31,8 @@ Needs a person at the Mac:
 - [ ] Push-to-talk voice (Microphone + Speech Recognition)
 - [ ] Reading and pressing controls in another app (Accessibility); gated test is ready
 - [ ] XCUITests (compile, never run)
+- [ ] Whisper transcription (integrated; model not downloaded yet; end-to-end test is ready)
+- [ ] Person/cat/dog bounding boxes on a real photo (detectors are wired in; no suitable test photo has been run)
 - [ ] Signing and notarization
 
 ## Remaining work
@@ -37,9 +41,8 @@ See ROADMAP.md.
 
 ## Known limitations
 
-- No shared image-text embedding space; images are searchable via OCR text
-- No Core ML object detection, no Whisper
-- Checkpoints are written but there is no Resume button
+- No shared image-text embedding space; images are searchable via OCR text and Apple's classifier labels
+- Object detection is limited to Apple's built-in people, cat and dog detectors
 - `AXChangeObserver` is not wired into the UI
 - Global shortcut is chosen from presets
 - A run of a Shortcut cannot be verified by AgentMac

@@ -40,5 +40,10 @@ struct SnapshotTests {
         for _ in 0..<100 where app.busy { try await Task.sleep(for: .milliseconds(100)) }
         app.section = .chat
         try await shot("chat", ChatView(app: app).modelContainer(deps.container))
+        app.pendingPlan = AgentPlan(goal: "Copy the quarterly report into Archive", steps: [.init(id: "copy", tool: "copyFile", arguments: ["source": .string(t.path + "/work/missing.pdf"), "destination": .string(t.path + "/work/copy.pdf")])])
+        app.pendingScope = ResourceScope(writeRoots: [t.path + "/work"])
+        app.runPendingPlan()
+        for _ in 0..<100 where app.busy { if app.approvalCenter.current != nil { app.approvalCenter.resolve(.allowOnce) }; try await Task.sleep(for: .milliseconds(100)) }
+        try await shot("activity", ActivityView(app: app).modelContainer(deps.container), .init(width: 960, height: 300))
     }
 }
