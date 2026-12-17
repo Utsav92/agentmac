@@ -2,6 +2,10 @@
 
 **Your Mac. Your intelligence.** A local-first AI desktop agent for macOS 26+ on Apple Silicon: cited document answers, screenshot understanding, approval-gated file organization, reusable workflows and on-device voice input.
 
+## Demo video
+
+[Watch the 5-minute demo of all features](docs/AgentMac-demo.mp4)
+
 ## Quick start
 
 ```bash
