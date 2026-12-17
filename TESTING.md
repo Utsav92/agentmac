@@ -7,6 +7,7 @@
 | `TEST_RUNNER_AGENTMAC_SNAPSHOTS=/out/dir Scripts/test.sh` | Also renders main screens to PNG (text on Liquid Glass renders dark offscreen; that is a capture artifact) |
 | `TEST_RUNNER_AGENTMAC_WHISPER=1 Scripts/test.sh` | Also downloads Whisper Base (~150 MB) and transcribes speech synthesized with `say` |
 | `TEST_RUNNER_AGENTMAC_ALL_MODELS=1 Scripts/test.sh` | Also downloads the four larger catalog models (~9 GB) and checks a real answer from each |
+| `Scripts/smoke.sh` | Launches the real app on throwaway data: opens every screen at two window sizes, inspector on and off, then runs summary, screenshot, organize + undo and the palette. Run it after any UI change |
 | `Scripts/benchmark.sh` | Performance measurements |
 | `xcodebuild -project AgentMac.xcodeproj -scheme AgentMacUI test` | XCUITests. They take over the pointer. **Written and compiling, not yet run** |
 

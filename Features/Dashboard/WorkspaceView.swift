@@ -110,6 +110,8 @@ struct WorkspaceView: View {
             }
             .navigationSplitViewColumnWidth(min: 200, ideal: 225)
         } detail: {
+            // A plain side panel. SwiftUI's .inspector() here put NSSplitView into a constraint loop that aborted the app (see Scripts/smoke.sh).
+            HStack(spacing: 0) {
             Group {
                 switch app.section {
                 case .home: HomeView(app: app)
@@ -124,7 +126,12 @@ struct WorkspaceView: View {
                 case .settings: SettingsView(app: app)
                 }
             }
-            .inspector(isPresented: $inspector) { InspectorView(app: app).inspectorColumnWidth(min: 220, ideal: 260, max: 340) }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if inspector {
+                Divider()
+                InspectorView(app: app).frame(width: 250)
+            }
+            }
             .toolbar {
                 if app.busy || app.task != nil {
                     Button("Stop", systemImage: "stop.fill") { app.stopEverything() }.tint(Theme.destructive).help("Emergency stop")

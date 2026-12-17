@@ -30,6 +30,9 @@ struct AgentMacApp: App {
             Group {
                 if let app {
                     MainRoot(app: app)
+                        #if DEBUG
+                        .task { await LayoutSmoke.runIfRequested(app) }
+                        #endif
                 } else if let startupError {
                     ContentUnavailableView("AgentMac could not start", systemImage: "exclamationmark.triangle", description: Text(startupError))
                 } else { Text("Test host") }
