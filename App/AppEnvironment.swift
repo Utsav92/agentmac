@@ -270,6 +270,21 @@ final class AppModel {
         }
     }
 
+    /// Continues an interrupted task from its checkpoint. Completed steps are skipped; every remaining change asks for approval again.
+    func resume(taskID: UUID) {
+        guard !busy else { return }
+        busy = true; section = .chat
+        work = Task {
+            defer { busy = false }
+            do {
+                let c = try await deps.store.resumableCheckpoint(id: taskID)
+                let scope = ResourceScope(readRoots: c.readRoots ?? [], writeRoots: c.writeRoots ?? [])
+                append(.init(role: .assistant, text: "Resuming: \(c.plan.goal)"))
+                report(await execute(c.plan, scope: scope, taskID: taskID, resume: c))
+            } catch { append(.init(role: .assistant, text: error.localizedDescription, isError: true)) }
+        }
+    }
+
     private func report(_ o: TaskOutcome) {
         switch o.state {
         case .completed: append(.init(role: .assistant, text: o.finalText + "\n\n*Completed and verified · \(o.completedSteps.count) step\(o.completedSteps.count == 1 ? "" : "s"). File changes can be undone from Activity.*"))
@@ -279,15 +294,15 @@ final class AppModel {
     }
 
     /// Runs a validated plan through the execution engine while publishing progress to the UI.
-    func execute(_ plan: AgentPlan, scope: ResourceScope) async -> TaskOutcome {
+    func execute(_ plan: AgentPlan, scope: ResourceScope, taskID id: UUID = UUID(), resume: Checkpoint? = nil) async -> TaskOutcome {
         var plan = plan
         let limit = UserDefaults.standard.double(forKey: SettingKey.stepTimeout)
         if limit > 0 { for i in plan.steps.indices where plan.steps[i].tool != "moveApprovedFiles" { plan.steps[i].timeout = min(plan.steps[i].timeout, limit) } }
-        task = RunningTask(goal: plan.goal, steps: plan.steps.map { .init(id: $0.id, tool: $0.tool, status: "pending", detail: $0.expectedResult) })
+        task = RunningTask(goal: plan.goal, steps: plan.steps.map { .init(id: $0.id, tool: $0.tool, status: resume?.outputs[$0.id] == nil ? "pending" : "completed earlier", detail: $0.expectedResult) })
         WindowManager.shared.showOverlay(self)
         let engine = deps.engine(presenter: approvalCenter, maxSteps: maxSteps)
-        let id = UUID(); lastTaskID = id
-        let outcome = await engine.run(plan, scope: scope, taskID: id) { [weak self] e in await self?.apply(e) }
+        lastTaskID = id
+        let outcome = await engine.run(plan, scope: scope, taskID: id, resume: resume) { [weak self] e in await self?.apply(e) }
         task = nil
         await deps.gate.set(false)
         WindowManager.shared.hideOverlay()

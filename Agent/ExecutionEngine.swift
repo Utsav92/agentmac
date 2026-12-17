@@ -10,6 +10,9 @@ enum TaskEvent: Sendable {
 struct Checkpoint: Codable, Sendable {
     var plan: AgentPlan
     var outputs: [String: ToolArguments]
+    /// The folders and files the task was allowed to touch. Needed to resume after a relaunch.
+    var readRoots: [String]?
+    var writeRoots: [String]?
 }
 
 struct TaskOutcome: Sendable {
@@ -61,7 +64,12 @@ struct ExecutionEngine: Sendable {
         var completed = Array(outputs.keys)
         var current: PlanStep?
         var finalText = ""
+        func checkpoint(_ outputs: [String: ToolArguments]) -> Data? {
+            try? JSONEncoder().encode(Checkpoint(plan: plan, outputs: outputs, readRoots: scope.readRoots, writeRoots: scope.writeRoots))
+        }
         if resume == nil { await store.beginTask(id: taskID, goal: plan.goal) }
+        // Written before the first step, so a task that dies in step one can still be resumed.
+        await store.updateTask(id: taskID, state: "executing", step: nil, failure: nil, checkpoint: checkpoint(outputs))
         var locked = false
         do {
             for s: AgentState in [.receivingInput, .collectingContext, .analyzing, .planning, .validating] { try await sm.move(to: s) }
@@ -101,7 +109,7 @@ struct ExecutionEngine: Sendable {
                 completed.append(step.id)
                 if let t = result.output.data["text"]?.string { finalText = t } else { finalText = result.output.summary }
                 await store.recordStep(taskID: taskID, step: step, state: "completed", summary: result.verification.detail)
-                await store.updateTask(id: taskID, state: "executing", step: step.id, failure: nil, checkpoint: try? JSONEncoder().encode(Checkpoint(plan: plan, outputs: outputs)))
+                await store.updateTask(id: taskID, state: "executing", step: step.id, failure: nil, checkpoint: checkpoint(outputs))
                 await events(.stepFinished(step, result.output, result.verification))
                 current = nil
                 if await sm.state == .verifying { try await sm.move(to: .validating) }

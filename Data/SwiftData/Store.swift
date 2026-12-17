@@ -51,8 +51,21 @@ actor Store {
         guard let t = try? modelContext.fetch(d).first else { return }
         t.state = state; t.currentStepID = step; t.failureDescription = failure
         if let checkpoint { t.checkpoint = checkpoint }
-        if ["completed", "cancelled", "failed"].contains(state) { t.completedAt = .now }
+        t.completedAt = ["completed", "cancelled", "failed"].contains(state) ? .now : nil
         try? modelContext.save()
+    }
+    /// The saved state of a task that can be continued. Throws with a user-facing reason when it cannot.
+    func resumableCheckpoint(id: UUID) throws -> Checkpoint {
+        let d = FetchDescriptor<AgentTaskRecord>(predicate: #Predicate { $0.id == id })
+        guard let t = try modelContext.fetch(d).first else { throw AgentError.precondition("That task no longer exists.") }
+        guard t.state != "completed" else { throw AgentError.precondition("That task already finished.") }
+        guard let c = try? JSONDecoder().decode(Checkpoint.self, from: t.checkpoint), c.readRoots != nil, c.writeRoots != nil else {
+            throw AgentError.precondition("That task has no saved progress to resume from.")
+        }
+        guard try fileOps(batch: id).allSatisfy({ $0.undoState == "available" }) else {
+            throw AgentError.precondition("Some of that task's changes were undone, so its saved progress no longer matches your files. Start it again instead.")
+        }
+        return c
     }
     func recordStep(taskID: UUID, step: PlanStep, state: String, summary: String) {
         let key = "\(taskID.uuidString)/\(step.id)"

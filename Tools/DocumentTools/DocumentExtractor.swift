@@ -28,9 +28,11 @@ enum DocumentExtractor {
         case "pdf":
             (pages, warnings) = try await pdf(url, maxPages: maxPages)
         case _ where imageExts.contains(ext):
-            let lines = try await OCREngine.recognizeLines(OCREngine.load(url))
-            pages = [.init(number: nil, text: lines.map(\.text).joined(separator: "\n"))]
-            warnings.append("Text was read with OCR and may contain recognition errors.")
+            let box = try OCREngine.load(url)
+            var parts = try await OCREngine.recognizeLines(box).map(\.text)
+            if let d = OCREngine.describe(labels: await OCREngine.classify(box), objects: await OCREngine.detectObjects(box)) { parts.append(d) }
+            pages = [.init(number: nil, text: parts.joined(separator: "\n"))]
+            warnings.append("Text was read with OCR and image contents were labelled automatically; both may contain errors.")
         case "rtf", "docx":
             let type: NSAttributedString.DocumentType = ext == "rtf" ? .rtf : .officeOpenXML
             let s = try NSAttributedString(url: url, options: [.documentType: type], documentAttributes: nil)

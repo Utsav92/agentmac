@@ -7,6 +7,23 @@ struct ActivityView: View {
     @Query(sort: \ActivityRecord.timestamp, order: .reverse) private var events: [ActivityRecord]
     @Query private var ops: [FileOperation]
     @State private var message: String?
+    @State private var resuming: (id: UUID, detail: String)?
+
+    private func confirmResume(_ id: UUID) {
+        Task {
+            do {
+                let c = try await app.deps.store.resumableCheckpoint(id: id)
+                let left = c.plan.steps.filter { c.outputs[$0.id] == nil }.map(\.tool)
+                let roots = Set((c.readRoots ?? []) + (c.writeRoots ?? [])).sorted()
+                resuming = (id, """
+                    \(c.outputs.count) of \(c.plan.steps.count) steps already finished and will not run again.
+                    Still to run: \(left.joined(separator: ", "))
+                    Access: \(roots.isEmpty ? "no files or folders" : roots.joined(separator: "\n"))
+                    Each change will ask for your approval again. A step that was interrupted partway will be attempted again.
+                    """)
+            } catch { message = error.localizedDescription }
+        }
+    }
 
     var body: some View {
         List {
@@ -31,6 +48,9 @@ struct ActivityView: View {
                                 Text("\(t.state) · \(t.createdAt.formatted(date: .abbreviated, time: .shortened))").font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
+                            if t.state != "completed", !t.checkpoint.isEmpty, !app.busy {
+                                Button("Resume…") { confirmResume(t.id) }.controlSize(.small)
+                            }
                             if undoable > 0 {
                                 Button("Undo \(undoable) change\(undoable == 1 ? "" : "s")") {
                                     let id = t.id
@@ -53,5 +73,9 @@ struct ActivityView: View {
             }
         }
         .navigationTitle("Activity")
+        .confirmationDialog("Resume this task?", isPresented: Binding(get: { resuming != nil }, set: { if !$0 { resuming = nil } }), presenting: resuming) { r in
+            Button("Resume") { app.resume(taskID: r.id) }
+            Button("Cancel", role: .cancel) {}
+        } message: { r in Text(r.detail) }
     }
 }

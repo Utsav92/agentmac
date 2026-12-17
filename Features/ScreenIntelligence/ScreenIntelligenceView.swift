@@ -76,10 +76,11 @@ final class ScreenModel {
             visible = ocr.text(in: region)
         }
         if UserDefaults.standard.bool(forKey: SettingKey.redactText) { visible = SensitiveText.redact(visible) }
-        var visual: String?
+        var visual = OCREngine.describe(labels: ocr.labels, objects: ocr.objects)
         if let v = await router.vision() {
             let side = max(256, UserDefaults.standard.integer(forKey: SettingKey.imageMaxSide))
-            visual = try await v.answerVisualQuestion(Self.downsample(img, maxSide: side), question: question)
+            let seen = try await v.answerVisualQuestion(Self.downsample(img, maxSide: side), question: question)
+            visual = [visual, seen].compactMap { $0 }.joined(separator: "\n")
         }
         return try await router.complete(PromptBuilder.screen(question: question, ocr: String(visible.prefix(await router.contextBudgetChars())), accessibility: nil, visual: visual), onToken: onToken)
     }
@@ -122,6 +123,7 @@ final class ScreenModel {
 struct ScreenshotPreview: View {
     let image: ImageBox
     let lines: [OCRLine]
+    var objects: [DetectedObject] = []
     @Binding var region: CGRect?
     var body: some View {
         Image(decorative: image.image, scale: 1).resizable().aspectRatio(contentMode: .fit)
@@ -131,6 +133,15 @@ struct ScreenshotPreview: View {
                         Rectangle().strokeBorder(l.uncertain ? Theme.warning : Theme.secondary.opacity(0.55), lineWidth: 1)
                             .frame(width: l.box.width * g.size.width, height: l.box.height * g.size.height)
                             .position(x: l.box.midX * g.size.width, y: l.box.midY * g.size.height)
+                    }
+                    ForEach(objects) { o in
+                        Rectangle().strokeBorder(Theme.warning, lineWidth: 2)
+                            .overlay(alignment: .topLeading) {
+                                Text("\(o.label) \(Int(o.confidence * 100))%").font(.caption2.bold()).padding(.horizontal, 4).padding(.vertical, 1)
+                                    .background(Theme.warning).foregroundStyle(.black)
+                            }
+                            .frame(width: o.box.width * g.size.width, height: o.box.height * g.size.height)
+                            .position(x: o.box.midX * g.size.width, y: o.box.midY * g.size.height)
                     }
                     if let r = region {
                         Rectangle().fill(Theme.accent.opacity(0.14)).overlay(Rectangle().strokeBorder(Theme.accent, lineWidth: 2))
@@ -167,7 +178,7 @@ struct ScreenIntelligenceView: View {
             if let image = model.image {
                 HSplitView {
                     VStack(alignment: .leading) {
-                        ScreenshotPreview(image: image, lines: model.ocr?.lines ?? [], region: $model.region)
+                        ScreenshotPreview(image: image, lines: model.ocr?.lines ?? [], objects: model.ocr?.objects ?? [], region: $model.region)
                         HStack {
                             Text(model.label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             Spacer()

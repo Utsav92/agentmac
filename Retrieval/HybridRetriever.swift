@@ -18,7 +18,7 @@ struct IndexReport: Sendable {
 actor HybridRetriever {
     private let db: SQLiteDB
     private let embedder: @Sendable () async -> any EmbeddingProvider
-    static let indexVersion = 1
+    static let indexVersion = 2   // 2: images are indexed with classifier labels and detected objects
 
     init(path: String, embedder: @escaping @Sendable () async -> any EmbeddingProvider) throws {
         db = try SQLiteDB(path: path)

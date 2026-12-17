@@ -13,7 +13,16 @@ struct OCRLine: Sendable, Identifiable, Codable {
     var uncertain: Bool { confidence < 0.5 }
 }
 
+struct DetectedObject: Sendable, Identifiable {
+    var id = UUID()
+    var label: String
+    var confidence: Float
+    /// Normalised, origin top-left.
+    var box: CGRect
+}
+
 struct OCRResult: Sendable {
+    var objects: [DetectedObject] = []
     var lines: [OCRLine]
     var tables: [[[String]]]
     var barcodes: [String]
@@ -61,6 +70,41 @@ enum OCREngine {
         return rows.flatMap { $0.sorted { $0.box.minX < $1.box.minX } }
     }
 
+    /// Scene and subject labels from Apple's built-in image classifier.
+    static func classify(_ box: ImageBox) async -> [String] {
+        let found = (try? await ClassifyImageRequest().perform(on: box.image)) ?? []
+        return found.filter { $0.confidence > 0.3 }.prefix(8).map { $0.identifier.replacingOccurrences(of: "_", with: " ") }
+    }
+
+    /// Located objects from Apple's built-in detectors: people, cats and dogs.
+    static func detectObjects(_ box: ImageBox) async -> [DetectedObject] {
+        func make(_ label: String, _ confidence: Float, _ r: CGRect) -> DetectedObject {
+            DetectedObject(label: label, confidence: confidence, box: CGRect(x: r.minX, y: 1 - r.maxY, width: r.width, height: r.height))
+        }
+        var out: [DetectedObject] = []
+        var people = DetectHumanRectanglesRequest()
+        people.upperBodyOnly = false
+        for o in (try? await people.perform(on: box.image)) ?? [] where o.confidence > 0.5 {
+            out.append(make("person", o.confidence, o.boundingBox.cgRect))
+        }
+        for o in (try? await RecognizeAnimalsRequest().perform(on: box.image)) ?? [] {
+            guard let l = o.labels.first, l.confidence > 0.5 else { continue }
+            out.append(make(l.identifier.lowercased(), l.confidence, o.boundingBox.cgRect))
+        }
+        return out
+    }
+
+    /// One searchable line describing what an image shows, or nil if nothing was recognised.
+    static func describe(labels: [String], objects: [DetectedObject]) -> String? {
+        var parts: [String] = []
+        if !labels.isEmpty { parts.append("Image content: \(labels.joined(separator: ", ")).") }
+        if !objects.isEmpty {
+            let counts = Dictionary(grouping: objects, by: \.label).mapValues(\.count).sorted { $0.key < $1.key }
+            parts.append("Detected objects: \(counts.map { "\($0.value) \($0.key)" }.joined(separator: ", ")).")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " ")
+    }
+
     static func analyze(_ box: ImageBox) async throws -> OCRResult {
         let lines = try await recognizeLines(box)
         var tables: [[[String]]] = []
@@ -72,10 +116,11 @@ enum OCREngine {
             }
         }
         let codes = (try? await DetectBarcodesRequest().perform(on: box.image))?.compactMap(\.payloadString) ?? []
-        let labels = (try? await ClassifyImageRequest().perform(on: box.image))?.filter { $0.confidence > 0.3 }.prefix(5).map(\.identifier) ?? []
+        let labels = await classify(box)
+        let objects = await detectObjects(box)
         let rec = NLLanguageRecognizer()
         rec.processString(lines.map(\.text).joined(separator: " "))
-        return OCRResult(lines: lines, tables: tables, barcodes: codes, labels: Array(labels), language: rec.dominantLanguage?.rawValue)
+        return OCRResult(objects: objects, lines: lines, tables: tables, barcodes: codes, labels: labels, language: rec.dominantLanguage?.rawValue)
     }
 }
 
