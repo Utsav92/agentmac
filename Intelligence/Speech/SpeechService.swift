@@ -19,6 +19,8 @@ final class SpeechService: SpeechRecognitionProvider {
     /// Returns the directory of an installed speech model, or nil.
     var modelDirectory: (String) -> URL? = { _ in nil }
     var usesWhisper: Bool { recording != nil }
+    var hasMicrophone: () -> Bool = { !AudioDevices.inputs().isEmpty }
+    static let noMicrophone = AgentError.precondition("This Mac doesn't have a microphone connected. Plug in a USB mic or webcam, or connect AirPods or another headset, then try again.")
 
     nonisolated private static func recognizer() throws -> SFSpeechRecognizer {
         let id = UserDefaults.standard.string(forKey: SettingKey.speechLocale) ?? "en-US"
@@ -57,6 +59,8 @@ final class SpeechService: SpeechRecognitionProvider {
 
     func startRecognition(onUpdate: @escaping @MainActor (String, Float) -> Void, onEnd: @escaping @MainActor () -> Void) async throws {
         _ = stopRecognition()
+        // First, before any permission prompt or audio call: AVAudioEngine raises an uncatchable exception without an input device.
+        guard hasMicrophone() else { throw Self.noMicrophone }
         let choice = UserDefaults.standard.string(forKey: SettingKey.speechEngine) ?? "apple"
         var whisperDirectory: URL?
         var recognizer: SFSpeechRecognizer?
@@ -81,6 +85,9 @@ final class SpeechService: SpeechRecognitionProvider {
                 onUpdate(self.transcript, level)
             }
         }
+        // A device can be listed and still deliver no usable format (just unplugged, headset switching).
+        let format = engine.inputNode.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else { throw Self.noMicrophone }
         var req: SFSpeechAudioBufferRecognitionRequest?
         if let whisperDirectory {
             let url = URL.temporaryDirectory.appending(path: "agentmac-voice-\(UUID().uuidString).caf")
