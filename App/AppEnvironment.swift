@@ -179,6 +179,11 @@ final class AppModel {
         Task { await gate.set(p) }
     }
 
+    /// The composer's Enter button: while listening it stops the mic first, then sends what was heard.
+    func pressEnter() {
+        if voice.recording { voice.finish() } else { send() }
+    }
+
     func send(_ raw: String? = nil) {
         let text = (raw ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !busy else { return }
@@ -364,7 +369,7 @@ final class AppModel {
 
     func startVoice() {
         section = .chat
-        voice.start { [weak self] text in self?.draft = text }
+        voice.start(deliver: { [weak self] in self?.draft = $0 }, completion: { [weak self] in self?.send() })
     }
     func deleteAllData() async {
         stopEverything()

@@ -11,7 +11,7 @@ final class SpeechService: SpeechRecognitionProvider {
     private var request: SFSpeechAudioBufferRecognitionRequest?
     private var task: SFSpeechRecognitionTask?
     private var watchdog: Task<Void, Never>?
-    private var transcript = ""
+    var transcript = ""
     private var lastVoice = Date.now
     private var heardSpeech = false
     /// Set while recording for Whisper. The file lives in the temp directory and is deleted as soon as it is transcribed or cancelled.

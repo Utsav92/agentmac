@@ -192,14 +192,23 @@ struct AgentCommandBar: View {
                         .textFieldStyle(.plain).lineLimit(1...8).font(.body).focused($focused)
                         .onSubmit { app.send() }
                         .accessibilityIdentifier("composer.input")
-                    Button { app.voice.start { app.draft = $0 } } label: { Image(systemName: app.voice.recording ? "mic.fill" : "mic") }
+                    Button { app.startVoice() } label: { Image(systemName: app.voice.recording ? "mic.fill" : "mic") }
                         .help("Push to talk").accessibilityLabel("Voice input").accessibilityIdentifier("composer.voice")
                     if app.busy {
                         Button { app.cancel() } label: { Image(systemName: "stop.circle.fill").font(.title2).foregroundStyle(Theme.destructive) }
                             .keyboardShortcut(".", modifiers: .command).help("Cancel").accessibilityLabel("Cancel")
                     } else {
-                        Button { app.send() } label: { Image(systemName: "arrow.up.circle.fill").font(.title2).foregroundStyle(Theme.gradient) }
-                            .disabled(app.draft.trimmingCharacters(in: .whitespaces).isEmpty).accessibilityLabel("Send").accessibilityIdentifier("composer.send")
+                        let empty = app.draft.trimmingCharacters(in: .whitespaces).isEmpty
+                        let off = app.voice.transcribing || (empty && !app.voice.recording)
+                        Button { app.pressEnter() } label: {
+                            Label("Enter", systemImage: "return")
+                                .font(.callout.weight(.semibold)).imageScale(.medium).foregroundStyle(.white)
+                                .padding(.horizontal, 12).padding(.vertical, 6)
+                                .background(Theme.gradient, in: Capsule()).opacity(off ? 0.4 : 1)
+                                .contentShape(Capsule())
+                        }
+                        .disabled(off).help(app.voice.recording ? "Stop listening and send" : "Send")
+                        .accessibilityLabel("Enter").accessibilityIdentifier("composer.send")
                     }
                 }
                 .buttonStyle(.plain).imageScale(.large)
