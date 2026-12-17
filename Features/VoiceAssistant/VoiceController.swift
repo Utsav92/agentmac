@@ -4,6 +4,11 @@ import SwiftUI
 @MainActor @Observable
 final class VoiceController {
     private(set) var recording = false
+    private(set) var transcribing = false
+    var modelDirectory: (String) -> URL? {
+        get { speech.modelDirectory }
+        set { speech.modelDirectory = newValue }
+    }
     private(set) var levels: [Float] = Array(repeating: 0, count: 36)
     var error: String?
     let speaker = Speaker()
@@ -14,6 +19,7 @@ final class VoiceController {
     /// Starts push-to-talk. The recognised text is handed back for the user to edit and send; it is never auto-run.
     func start(deliver: @escaping (String) -> Void) {
         if recording { finish(); return }
+        guard !transcribing else { return }
         speaker.stop()   // voice interruption
         error = nil; self.deliver = deliver; recording = true
         starting = Task {
@@ -30,6 +36,18 @@ final class VoiceController {
         }
     }
     func finish() {
+        if speech.usesWhisper {
+            let deliver = deliver
+            reset(); transcribing = true
+            starting = Task {
+                defer { transcribing = false }
+                do {
+                    let text = try await speech.finishWhisper()
+                    if !Task.isCancelled, !text.isEmpty { deliver?(text) }
+                } catch { self.error = error.localizedDescription }
+            }
+            return
+        }
         let text = speech.stopRecognition()
         if !text.isEmpty { deliver?(text) }
         reset()

@@ -17,6 +17,7 @@ enum SettingKey {
     static let speechRate = "voice.rate"
     static let speakResponses = "voice.speak"
     static let microphoneID = "voice.microphone"
+    static let speechEngine = "voice.engine"
     static let memoryEnabled = "memory.enabled"
     static let memoryRetentionDays = "memory.retentionDays"
     static let privateSession = "memory.private"
@@ -40,7 +41,7 @@ enum SettingKey {
             languageModel: "apple-foundation", visionModel: "", embeddingModel: "apple-nl",
             temperature: 0.3, topP: 0.95, maxTokens: 900, contextSize: 4096,
             memoryBudgetGB: 8.0, autoUnloadMinutes: 10, imageMaxSide: 1024,
-            speechLocale: "en-US", voiceID: "", speechRate: 0.5, speakResponses: false,
+            speechLocale: "en-US", voiceID: "", speechRate: 0.5, speakResponses: false, speechEngine: "apple",
             memoryEnabled: true, memoryRetentionDays: 0, privateSession: false,
             redactText: true, keepScreenshots: false, captureMode: "window",
             maxSteps: 20, stepTimeout: 120.0, disabledTools: "", approvalMinutes: 5,

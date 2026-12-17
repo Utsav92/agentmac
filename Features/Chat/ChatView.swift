@@ -179,6 +179,9 @@ struct AgentCommandBar: View {
                         Button("Done") { app.voice.finish() }
                     }
                 }
+                if app.voice.transcribing {
+                    HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Transcribing on this Mac…").font(.caption).foregroundStyle(.secondary) }
+                }
                 if let e = app.voice.error { ErrorBanner(message: e) { app.voice.error = nil } }
                 HStack(alignment: .bottom, spacing: 10) {
                     Button { app.pickAttachments() } label: { Image(systemName: "paperclip") }

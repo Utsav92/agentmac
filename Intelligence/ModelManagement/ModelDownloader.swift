@@ -4,7 +4,7 @@ import Foundation
 /// Downloads a catalog model at its pinned commit and verifies every file against the hub manifest.
 actor ModelDownloader {
     enum Phase: Sendable, Equatable { case idle, downloading(Double), paused(Double), verifying, installed, failed(String) }
-    struct RemoteFile: Sendable { var path: String; var size: Int; var sha256: String?; var gitOID: String }
+    struct RemoteFile: Sendable { var path: String; var size: Int; var sha256: String?; var gitOID: String; var repo = ""; var revision = ""; var remotePath = "" }
 
     static let allowedExtensions: Set<String> = ["json", "txt", "safetensors", "jinja", "model"]
 
@@ -26,14 +26,38 @@ actor ModelDownloader {
             && allowedExtensions.contains((path as NSString).pathExtension.lowercased())
     }
 
+    /// Core ML models are folders. Only the data files of a compiled `.mlmodelc` are accepted, plus top-level JSON.
+    static func isSafeCoreML(path: String) -> Bool {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard !path.isEmpty, parts.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") }) else { return false }
+        let ext = (path as NSString).pathExtension.lowercased()
+        if parts.count == 1 { return ext == "json" }
+        return parts[0].hasSuffix(".mlmodelc") && ["bin", "mil", "json", "mlmodel"].contains(ext)
+    }
+
     func manifest(_ m: ModelDescriptor) async throws -> [RemoteFile] {
-        let url = URL(string: "https://huggingface.co/api/models/\(m.repo)/tree/\(m.revision)?recursive=true")!
+        if let sub = m.subdirectory {
+            var files = try await tree(m.repo, m.revision, under: sub + "/").filter { Self.isSafeCoreML(path: $0.path) }
+            if let c = m.companion {
+                let extra = try await tree(c.repo, c.revision).filter { c.files.contains($0.path) }
+                guard extra.count == c.files.count else { throw AgentError.failed("\(c.repo) is missing files AgentMac needs.") }
+                files += extra
+            }
+            return files
+        }
+        return try await tree(m.repo, m.revision).filter { Self.isSafe(path: $0.path) && $0.path != "onnx" }
+    }
+
+    /// Lists a repository at a pinned commit. With `under`, returns that folder's files with the prefix stripped from `path`.
+    private func tree(_ repo: String, _ revision: String, under prefix: String = "") async throws -> [RemoteFile] {
+        let folder = prefix.isEmpty ? "" : "/" + prefix.dropLast()
+        let url = URL(string: "https://huggingface.co/api/models/\(repo)/tree/\(revision)\(folder)?recursive=true")!
         let (data, resp) = try await URLSession.shared.data(from: url)
-        guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw AgentError.failed("Model host returned an error for \(m.repo).") }
+        guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw AgentError.failed("Model host returned an error for \(repo).") }
         struct Entry: Decodable { struct LFS: Decodable { var oid: String; var size: Int }; var type: String; var path: String; var size: Int; var oid: String; var lfs: LFS? }
         return try JSONDecoder().decode([Entry].self, from: data)
-            .filter { $0.type == "file" && Self.isSafe(path: $0.path) && $0.path != "onnx" }
-            .map { RemoteFile(path: $0.path, size: $0.lfs?.size ?? $0.size, sha256: $0.lfs?.oid, gitOID: $0.oid) }
+            .filter { $0.type == "file" && $0.path.hasPrefix(prefix) }
+            .map { RemoteFile(path: String($0.path.dropFirst(prefix.count)), size: $0.lfs?.size ?? $0.size, sha256: $0.lfs?.oid, gitOID: $0.oid, repo: repo, revision: revision, remotePath: $0.path) }
     }
 
     static func verify(_ url: URL, _ f: RemoteFile) throws -> Bool {
@@ -73,7 +97,7 @@ actor ModelDownloader {
                 try? FileManager.default.removeItem(at: dest)
                 try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
                 let base = done, id = m.id
-                try await fetch(m, f, to: dest) { bytes in Task { await self.report(id, Double(base + bytes) / total) } }
+                try await fetch(f, to: dest) { bytes in Task { await self.report(id, Double(base + bytes) / total) } }
                 guard try Self.verify(dest, f) else {
                     try? FileManager.default.removeItem(at: dest)
                     throw AgentError.verificationFailed("checksum mismatch for \(f.path); the file was deleted.")
@@ -93,7 +117,7 @@ actor ModelDownloader {
     }
 
     /// Appends to a `.partial` file using HTTP Range, so pause/resume and relaunches keep progress.
-    private func fetch(_ m: ModelDescriptor, _ f: RemoteFile, to dest: URL, onBytes: @escaping @Sendable (Int) -> Void) async throws {
+    private func fetch(_ f: RemoteFile, to dest: URL, onBytes: @escaping @Sendable (Int) -> Void) async throws {
         let part = dest.appendingPathExtension("partial")
         let fm = FileManager.default
         if !fm.fileExists(atPath: part.path(percentEncoded: false)) { fm.createFile(atPath: part.path(percentEncoded: false), contents: nil) }
@@ -103,7 +127,7 @@ actor ModelDownloader {
         let chunk = 16 << 20
         while offset < f.size {
             try Task.checkCancellation()
-            var req = URLRequest(url: URL(string: "https://huggingface.co/\(m.repo)/resolve/\(m.revision)/\(f.path)")!)
+            var req = URLRequest(url: URL(string: "https://huggingface.co/\(f.repo)/resolve/\(f.revision)/\(f.remotePath)")!)
             let end = min(offset + chunk, f.size) - 1
             req.setValue("bytes=\(offset)-\(end)", forHTTPHeaderField: "Range")
             req.setValue("identity", forHTTPHeaderField: "Accept-Encoding")

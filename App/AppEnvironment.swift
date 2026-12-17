@@ -89,6 +89,11 @@ final class AppModel {
         models = ModelsModel(downloader: deps.downloader, router: deps.router, context: deps.container.mainContext)
         section = AppSection(rawValue: UserDefaults.standard.string(forKey: SettingKey.defaultSection) ?? "") ?? .home
         privateSession = UserDefaults.standard.bool(forKey: SettingKey.privateSession)
+        let downloader = deps.downloader
+        voice.modelDirectory = { id in
+            guard let m = ModelCatalog.find(id), m.kind == .speech, downloader.isInstalled(m) else { return nil }
+            return downloader.directory(m)
+        }
     }
 
     var context: ModelContext { deps.container.mainContext }

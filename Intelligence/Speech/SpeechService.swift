@@ -14,6 +14,11 @@ final class SpeechService: SpeechRecognitionProvider {
     private var transcript = ""
     private var lastVoice = Date.now
     private var heardSpeech = false
+    /// Set while recording for Whisper. The file lives in the temp directory and is deleted as soon as it is transcribed or cancelled.
+    private var recording: (url: URL, modelDirectory: URL)?
+    /// Returns the directory of an installed speech model, or nil.
+    var modelDirectory: (String) -> URL? = { _ in nil }
+    var usesWhisper: Bool { recording != nil }
 
     nonisolated private static func recognizer() throws -> SFSpeechRecognizer {
         let id = UserDefaults.standard.string(forKey: SettingKey.speechLocale) ?? "en-US"
@@ -22,18 +27,22 @@ final class SpeechService: SpeechRecognitionProvider {
         return r
     }
 
-    nonisolated static func requestPermissions() async throws {
+    nonisolated static func requestMicrophone() async throws {
         guard await AVCaptureDevice.requestAccess(for: .audio) else { throw AgentError.permissionDenied("Microphone access is off. Enable it in System Settings → Privacy & Security → Microphone.") }
+    }
+
+    nonisolated static func requestPermissions() async throws {
+        try await requestMicrophone()
         let status = await withCheckedContinuation { (c: CheckedContinuation<SFSpeechRecognizerAuthorizationStatus, Never>) in
             SFSpeechRecognizer.requestAuthorization { @Sendable in c.resume(returning: $0) }
         }
         guard status == .authorized else { throw AgentError.permissionDenied("Speech recognition is off. Enable it in System Settings → Privacy & Security → Speech Recognition.") }
     }
 
-    nonisolated private static func installTap(_ node: AVAudioInputNode, _ req: SFSpeechAudioBufferRecognitionRequest, level: @escaping @Sendable (Float) -> Void) {
-        nonisolated(unsafe) let request = req
+    nonisolated private static func installTap(_ node: AVAudioInputNode, level: @escaping @Sendable (Float) -> Void, sink: @escaping (AVAudioPCMBuffer) -> Void) {
+        nonisolated(unsafe) let consume = sink
         node.installTap(onBus: 0, bufferSize: 1024, format: node.outputFormat(forBus: 0)) { @Sendable buffer, _ in
-            request.append(buffer)
+            consume(buffer)
             guard let data = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return }
             var sum: Float = 0
             for i in 0..<Int(buffer.frameLength) { sum += data[i] * data[i] }
@@ -48,32 +57,55 @@ final class SpeechService: SpeechRecognitionProvider {
 
     func startRecognition(onUpdate: @escaping @MainActor (String, Float) -> Void, onEnd: @escaping @MainActor () -> Void) async throws {
         _ = stopRecognition()
-        try await Self.requestPermissions()
-        let recognizer = try Self.recognizer()
+        let choice = UserDefaults.standard.string(forKey: SettingKey.speechEngine) ?? "apple"
+        var whisperDirectory: URL?
+        var recognizer: SFSpeechRecognizer?
+        if choice == "apple" {
+            try await Self.requestPermissions()
+            recognizer = try Self.recognizer()
+        } else {
+            guard let dir = modelDirectory(choice) else { throw AgentError.modelUnavailable("The selected Whisper model is not downloaded. Download it in Models, or switch to Apple recognition in Settings → Voice.") }
+            try await WhisperTranscriber.preflight(dir)
+            try await Self.requestMicrophone()
+            whisperDirectory = dir
+        }
         let engine = AVAudioEngine()
         if let uid = UserDefaults.standard.string(forKey: SettingKey.microphoneID), !uid.isEmpty, var device = AudioDevices.id(forUID: uid), let unit = engine.inputNode.audioUnit {
             AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &device, UInt32(MemoryLayout<AudioDeviceID>.size))
         }
-        let req = SFSpeechAudioBufferRecognitionRequest()
-        req.requiresOnDeviceRecognition = true
-        req.shouldReportPartialResults = true
         transcript = ""; heardSpeech = false; lastVoice = .now
-        Self.installTap(engine.inputNode, req) { [weak self] level in
+        let level: @Sendable (Float) -> Void = { [weak self] level in
             Task { @MainActor in
                 guard let self, self.engine != nil else { return }
                 if level > 0.08 { self.lastVoice = .now; self.heardSpeech = true }   // energy-based voice activity detection
                 onUpdate(self.transcript, level)
             }
         }
+        var req: SFSpeechAudioBufferRecognitionRequest?
+        if let whisperDirectory {
+            let url = URL.temporaryDirectory.appending(path: "agentmac-voice-\(UUID().uuidString).caf")
+            let file = try AVAudioFile(forWriting: url, settings: engine.inputNode.outputFormat(forBus: 0).settings)
+            recording = (url, whisperDirectory)
+            Self.installTap(engine.inputNode, level: level) { try? file.write(from: $0) }
+        } else {
+            let r = SFSpeechAudioBufferRecognitionRequest()
+            r.requiresOnDeviceRecognition = true
+            r.shouldReportPartialResults = true
+            req = r
+            nonisolated(unsafe) let target = r
+            Self.installTap(engine.inputNode, level: level) { target.append($0) }
+        }
         engine.prepare()
-        try engine.start()
+        do { try engine.start() } catch { _ = stopRecognition(); throw error }
         self.engine = engine; request = req
-        task = Self.recognize(recognizer, req) { [weak self] text, _, _ in
-            guard let text else { return }
-            Task { @MainActor in
-                guard let self, self.engine != nil else { return }
-                self.transcript = text
-                onUpdate(text, 0)
+        if let recognizer, let req {
+            task = Self.recognize(recognizer, req) { [weak self] text, _, _ in
+                guard let text else { return }
+                Task { @MainActor in
+                    guard let self, self.engine != nil else { return }
+                    self.transcript = text
+                    onUpdate(text, 0)
+                }
             }
         }
         watchdog = Task { [weak self] in
@@ -82,12 +114,24 @@ final class SpeechService: SpeechRecognitionProvider {
                 try? await Task.sleep(for: .milliseconds(200))
                 guard let self, !Task.isCancelled else { return }
                 let silence = Date.now.timeIntervalSince(self.lastVoice)
-                if (self.heardSpeech && !self.transcript.isEmpty && silence > 1.8) || Date.now.timeIntervalSince(started) > 60 { onEnd(); return }
+                if (self.heardSpeech && (self.usesWhisper || !self.transcript.isEmpty) && silence > 1.8) || Date.now.timeIntervalSince(started) > 60 { onEnd(); return }
             }
         }
     }
 
+    /// Stops a Whisper recording and transcribes it. The audio file is deleted whether or not this succeeds.
+    func finishWhisper() async throws -> String {
+        guard let rec = recording else { return stopRecognition() }
+        recording = nil
+        _ = stopRecognition()
+        defer { try? FileManager.default.removeItem(at: rec.url) }
+        let locale = UserDefaults.standard.string(forKey: SettingKey.speechLocale) ?? "en-US"
+        return try await WhisperTranscriber.shared.transcribe(rec.url, modelDirectory: rec.modelDirectory, locale: locale)
+    }
+
+    /// Stops capture. Any Whisper audio that has not been handed to `finishWhisper` is discarded.
     func stopRecognition() -> String {
+        if let rec = recording { try? FileManager.default.removeItem(at: rec.url); recording = nil }
         watchdog?.cancel(); watchdog = nil
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop(); engine = nil

@@ -88,6 +88,7 @@ struct ModelStatusCard: View {
     @AppStorage(SettingKey.languageModel) private var language = "apple-foundation"
     @AppStorage(SettingKey.visionModel) private var vision = ""
     @AppStorage(SettingKey.embeddingModel) private var embedding = "apple-nl"
+    @AppStorage(SettingKey.speechEngine) private var speech = "apple"
     @AppStorage(SettingKey.memoryBudgetGB) private var budget = 8.0
     @State private var confirmDownload = false
 
@@ -96,6 +97,7 @@ struct ModelStatusCard: View {
         case .language: language == m.id
         case .vision: vision == m.id
         case .embedding: embedding == m.id
+        case .speech: speech == m.id
         }
     }
     var body: some View {
@@ -110,7 +112,7 @@ struct ModelStatusCard: View {
                     Text(m.kind.rawValue.capitalized).font(.caption).foregroundStyle(.secondary)
                 }
                 Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 3) {
-                    GridRow { Text("Provider"); Text("MLX · \(m.family)") }
+                    GridRow { Text("Provider"); Text("\(m.kind == .speech ? "WhisperKit" : "MLX") · \(m.family)") }
                     GridRow { Text("Parameters"); Text("\(m.parameters) · \(m.quantization)") }
                     GridRow { Text("Download"); Text("\(m.downloadMB) MB · ~\(String(format: "%.1f", m.runtimeGB)) GB in memory") }
                     GridRow { Text("Context"); Text("\(m.contextLength.formatted()) tokens") }
@@ -129,12 +131,13 @@ struct ModelStatusCard: View {
                 case .verifying: ProgressView("Verifying checksums…").controlSize(.small)
                 case .installed:
                     HStack {
-                        if model.loaded.contains(m.id) { Button("Unload") { model.unload(m) } } else if m.kind != .embedding { Button("Load") { model.load(m) } }
+                        if model.loaded.contains(m.id) { Button("Unload") { model.unload(m) } } else if m.kind == .language || m.kind == .vision { Button("Load") { model.load(m) } }
                         Button(isDefault ? "Is Default" : "Set as Default") {
                             switch m.kind {
                             case .language: language = m.id
                             case .vision: vision = m.id
                             case .embedding: embedding = m.id
+                            case .speech: speech = m.id
                             }
                         }.disabled(isDefault)
                         Menu("More") {
@@ -149,7 +152,7 @@ struct ModelStatusCard: View {
         }
         .confirmationDialog("Download \(m.name)?", isPresented: $confirmDownload) {
             Button("Download \(m.downloadMB) MB from huggingface.co") { model.download(m) }
-        } message: { Text("Source: \(m.repo) at commit \(m.revision.prefix(12)). License: \(m.license). Every file is checked against the published checksum before use.") }
+        } message: { Text("Source: \(m.repo) at commit \(m.revision.prefix(12))\(m.companion.map { ", plus its tokenizer from \($0.repo)" } ?? ""). License: \(m.license). Every file is checked against the published checksum before use.") }
     }
 }
 

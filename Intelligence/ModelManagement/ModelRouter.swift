@@ -46,7 +46,7 @@ actor ModelRouter {
     }
 
     private func mlxProvider(id: String) throws -> MLXProvider {
-        guard let m = ModelCatalog.find(id), m.kind != .embedding else { throw AgentError.modelUnavailable("Unknown model “\(id)”.") }
+        guard let m = ModelCatalog.find(id), m.kind == .language || m.kind == .vision else { throw AgentError.modelUnavailable("Unknown model “\(id)”.") }
         guard let dir = directory(m) else { throw AgentError.modelUnavailable("\(m.name) is not installed. Download it in Models.") }
         lastUse[id] = .now
         if let p = mlx[id] { return p }

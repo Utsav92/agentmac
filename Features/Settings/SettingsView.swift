@@ -51,6 +51,7 @@ struct SettingsView: View {
     @AppStorage(SettingKey.microphoneID) private var mic = ""
     @AppStorage(SettingKey.speechLocale) private var locale = "en-US"
     @AppStorage(SettingKey.voiceID) private var voiceID = ""
+    @AppStorage(SettingKey.speechEngine) private var speechEngine = "apple"
     @AppStorage(SettingKey.speechRate) private var rate = 0.5
     @AppStorage(SettingKey.speakResponses) private var speak = false
     @AppStorage(SettingKey.redactText) private var redact = true
@@ -104,6 +105,12 @@ struct SettingsView: View {
                 Picker("Microphone", selection: $mic) {
                     Text("System default").tag("")
                     ForEach(AudioDevices.inputs()) { Text($0.name).tag($0.id) }
+                }
+                Picker("Recognition engine", selection: $speechEngine) {
+                    Text("Apple on-device (live transcript)").tag("apple")
+                    ForEach(ModelCatalog.all.filter { $0.kind == .speech }) { m in
+                        Text(app.models.isInstalled(m) ? "\(m.name) (transcribes when you stop)" : "\(m.name) — download in Models first").tag(m.id)
+                    }
                 }
                 Picker("Recognition language", selection: $locale) {
                     ForEach(["en-US", "en-GB", "en-IN", "hi-IN", "de-DE", "fr-FR", "es-ES", "ja-JP"], id: \.self) { Text(Locale.current.localizedString(forIdentifier: $0) ?? $0).tag($0) }

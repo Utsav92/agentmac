@@ -12,6 +12,8 @@ targets = [
 ]
 packages = [  # url, exact version, products (all linked into AgentMac)
   ("https://github.com/ml-explore/mlx-swift-lm", "2.31.3", ["MLXLLM", "MLXVLM", "MLXLMCommon", "MLXEmbedders"]),
+  ("https://github.com/huggingface/swift-transformers", "1.2.1", ["Transformers"]),
+  ("https://github.com/argmaxinc/WhisperKit", "1.1.1", ["WhisperKit"]),
 ]
 common = {"SDKROOT":"macosx","MACOSX_DEPLOYMENT_TARGET":"26.0","SWIFT_VERSION":"6.0","SWIFT_STRICT_CONCURRENCY":"complete",
   "ARCHS":"arm64","CLANG_ENABLE_MODULES":"YES","ALWAYS_SEARCH_USER_PATHS":"NO","CODE_SIGN_IDENTITY":"-","CODE_SIGN_STYLE":"Manual"}
