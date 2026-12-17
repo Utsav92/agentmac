@@ -18,6 +18,7 @@ final class SkydiveController {
     @ObservationIgnored private var monitors: [Any] = []
     @ObservationIgnored private var lastEscape = Date.distantPast
     @ObservationIgnored private var silentRounds = 0
+    @ObservationIgnored var isTrusted: () -> Bool = { AXIsProcessTrusted() }
 
     init(router: ModelRouter, modelDirectory: @escaping (String) -> URL?) {
         self.router = router
@@ -30,8 +31,8 @@ final class SkydiveController {
         guard phase == .off else { return }
         show()
         message = ""; draft = ""; silentRounds = 0
-        guard AXIsProcessTrusted() else {
-            phase = .ready
+        phase = .ready   // listen() and submit() both ignore calls while off
+        guard isTrusted() else {
             message = "Turn on AgentMac in System Settings → Privacy & Security → Accessibility, then start Skydive again."
             return
         }

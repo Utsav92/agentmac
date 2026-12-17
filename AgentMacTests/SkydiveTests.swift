@@ -158,3 +158,25 @@ import Testing
         #expect(await !decide("openApplication", everyStep: true))
     }
 }
+
+@MainActor @Suite struct SkydiveControllerTests {
+    func controller(trusted: Bool) -> SkydiveController {
+        let c = SkydiveController(router: ModelRouter(downloader: ModelDownloader(root: URL.temporaryDirectory.appending(path: UUID().uuidString)))) { _ in nil }
+        c.isTrusted = { trusted }
+        c.voice.speech.hasMicrophone = { false }   // never touches real audio
+        return c
+    }
+    @Test func startingBeginsListening() {
+        let c = controller(trusted: true)
+        c.start()
+        #expect(c.phase == .listening)
+        c.close()
+        #expect(c.phase == .off)
+    }
+    @Test func withoutAccessibilityItExplains() {
+        let c = controller(trusted: false)
+        c.start()
+        #expect(c.phase == .ready && c.message.contains("Accessibility"))
+        c.close()
+    }
+}
