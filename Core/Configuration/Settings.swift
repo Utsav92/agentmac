@@ -36,9 +36,11 @@ enum SettingKey {
     static let onboarded = "general.onboarded"
     static let activityHistory = "privacy.activity"
     static let skydiveAskEveryStep = "skydive.askEveryStep"
+    static let skydiveFullAccess = "skydive.fullAccess"
 
     static func register() {
         UserDefaults.standard.register(defaults: [
+            skydiveFullAccess: true,
             languageModel: "apple-foundation", visionModel: "", embeddingModel: "apple-nl",
             temperature: 0.3, topP: 0.95, maxTokens: 900, contextSize: 4096,
             memoryBudgetGB: 8.0, autoUnloadMinutes: 10, imageMaxSide: 1024,

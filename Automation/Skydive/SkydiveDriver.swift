@@ -24,6 +24,75 @@ actor SkydiveDriver: SkyDriving {
         return info.id
     }
 
+    /// Frames in Accessibility coordinates (origin top-left): halves, thirds, or a 2×2 grid.
+    static func tiles(_ count: Int, in area: CGRect) -> [CGRect] {
+        if count == 4 {
+            let w = area.width / 2, h = area.height / 2
+            return (0..<4).map { CGRect(x: area.minX + CGFloat($0 % 2) * w, y: area.minY + CGFloat($0 / 2) * h, width: w, height: h) }
+        }
+        let n = max(1, count), w = area.width / CGFloat(n)
+        return (0..<n).map { CGRect(x: area.minX + CGFloat($0) * w, y: area.minY, width: w, height: area.height) }
+    }
+
+    /// Apps owning ordinary on-screen windows, front to back. Needs no Screen Recording permission.
+    private func appsInFront() -> [String] {
+        let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+        var ids: [String] = []
+        for w in list where (w[kCGWindowLayer as String] as? Int) == 0 {
+            guard let pid = w[kCGWindowOwnerPID as String] as? pid_t, let app = NSRunningApplication(processIdentifier: pid),
+                  app.activationPolicy == .regular, let id = app.bundleIdentifier, id != Bundle.main.bundleIdentifier,
+                  !AXPolicy.forbiddenBundles.contains(id), !AXPolicy.blockedApps().contains(id), !ids.contains(id) else { continue }
+            ids.append(id)
+        }
+        return ids
+    }
+
+    func arrange(apps names: [String]) async throws -> [String] {
+        var ids: [String] = []
+        if names.isEmpty { ids = Array(appsInFront().prefix(2)) }
+        for name in names { let id = try await open(app: name); if !ids.contains(id) { ids.append(id) } }
+        return try await tile(bundleIDs: ids)
+    }
+
+    func tile(bundleIDs ids: [String]) async throws -> [String] {
+        guard AXIsProcessTrusted() else { throw AgentError.permissionDenied("Accessibility access is off.") }
+        guard ids.count >= 2 else { throw AgentError.precondition("I need at least two apps to split the screen. Say which two, like “split Safari and Notes”.") }
+        let area = await MainActor.run { () -> CGRect in
+            guard let screen = NSScreen.main, let primary = NSScreen.screens.first else { return .zero }
+            let v = screen.visibleFrame
+            return CGRect(x: v.minX, y: primary.frame.maxY - v.maxY, width: v.width, height: v.height)
+        }
+        var placed: [String] = []
+        for (id, frame) in zip(ids, Self.tiles(ids.count, in: area)) {
+            let running = try running(id)
+            running.unhide(); running.activate()
+            let app = AXUIElementCreateApplication(running.processIdentifier)
+            AXUIElementSetMessagingTimeout(app, 2)
+            var window: AXUIElement?
+            for _ in 0..<10 where window == nil {
+                if let w = attr(app, kAXFocusedWindowAttribute) ?? attr(app, kAXMainWindowAttribute) ?? (attr(app, kAXWindowsAttribute) as? [AXUIElement])?.first { window = (w as! AXUIElement) }
+                else { try await Task.sleep(for: .milliseconds(300)) }
+            }
+            let name = running.localizedName ?? id
+            guard let window else { throw AgentError.precondition("\(name) has no open window to move.") }
+            if (attr(window, "AXFullScreen") as? Bool) == true {
+                AXUIElementSetAttributeValue(window, "AXFullScreen" as CFString, kCFBooleanFalse)
+                try await Task.sleep(for: .milliseconds(900))
+            }
+            AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+            var origin = frame.origin, size = frame.size
+            let position = AXValueCreate(.cgPoint, &origin)!, extent = AXValueCreate(.cgSize, &size)!
+            let moved = AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, position)
+            AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, extent)
+            AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, position)   // some apps clamp until resized
+            guard moved == .success else { throw AgentError.failed("\(name) would not let its window be moved.") }
+            AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+            placed.append(name)
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        return placed
+    }
+
     private func attr(_ e: AXUIElement, _ name: String) -> CFTypeRef? {
         var v: CFTypeRef?
         return AXUIElementCopyAttributeValue(e, name as CFString, &v) == .success ? v : nil
@@ -68,7 +137,7 @@ actor SkydiveDriver: SkyDriving {
         let name = running.localizedName ?? bundleID
         handles = [:]
         // Don't read the contents of an app Skydive may not drive.
-        guard AXPolicy.authorizedApps().contains(bundleID), !AXPolicy.blockedApps().contains(bundleID), !AXPolicy.forbiddenBundles.contains(bundleID), !SkydivePolicy.openOnly(bundleID) else {
+        guard AXPolicy.authorizedApps().contains(bundleID) || UserDefaults.standard.bool(forKey: SettingKey.skydiveFullAccess), !AXPolicy.blockedApps().contains(bundleID), !AXPolicy.forbiddenBundles.contains(bundleID), !SkydivePolicy.openOnly(bundleID) else {
             return SkyScreen(bundleID: bundleID, appName: name, window: "", elements: [], focused: nil)
         }
         let app = AXUIElementCreateApplication(running.processIdentifier)
@@ -78,12 +147,16 @@ actor SkydiveDriver: SkyDriving {
             return SkyScreen(bundleID: bundleID, appName: name, window: "", elements: [], focused: nil)
         }
         let window = w as! AXUIElement
-        var found: [SkyElement] = [], visited = 0
+        var found: [SkyElement] = [], texts: [String] = [], visited = 0
         func walk(_ e: AXUIElement, _ depth: Int) {
             visited += 1
             guard visited < 2500, depth < 22, found.count < 70 else { return }
             let role = str(e, kAXRoleAttribute)
             if str(e, kAXSubroleAttribute) == "AXSecureTextField" { return }
+            if role == "AXStaticText", texts.count < 12 {
+                let s = str(e, kAXValueAttribute)
+                if !s.isEmpty { texts.append(String(s.prefix(100))) }
+            }
             if Self.roles.contains(role), (attr(e, kAXEnabledAttribute) as? Bool) ?? true {
                 let el = element(e, id: found.count + 1)
                 let anonymousContainer = ["AXRow", "AXCell"].contains(role) && el.label.isEmpty
@@ -100,7 +173,7 @@ actor SkydiveDriver: SkyDriving {
             let id = handles.first { CFEqual($0.value, fe) }?.key ?? 0
             if str(fe, kAXSubroleAttribute) != "AXSecureTextField" { focused = element(fe, id: id) }
         }
-        return SkyScreen(bundleID: bundleID, appName: name, window: str(window, kAXTitleAttribute), elements: found, focused: focused)
+        return SkyScreen(bundleID: bundleID, appName: name, window: str(window, kAXTitleAttribute), elements: found, focused: focused, text: texts)
     }
 
     func perform(_ action: SkyAction, on screen: SkyScreen) async throws {
@@ -140,9 +213,27 @@ actor SkydiveDriver: SkyDriving {
                 "up": (kVK_UpArrow, []), "down": (kVK_DownArrow, []), "left": (kVK_LeftArrow, []), "right": (kVK_RightArrow, []),
                 "cmd+n": (kVK_ANSI_N, .maskCommand), "cmd+t": (kVK_ANSI_T, .maskCommand), "cmd+l": (kVK_ANSI_L, .maskCommand),
                 "cmd+f": (kVK_ANSI_F, .maskCommand), "cmd+a": (kVK_ANSI_A, .maskCommand),
+                "cmd+c": (kVK_ANSI_C, .maskCommand), "cmd+v": (kVK_ANSI_V, .maskCommand), "cmd+z": (kVK_ANSI_Z, .maskCommand),
+                "pageup": (kVK_PageUp, []), "pagedown": (kVK_PageDown, []),
             ]
             guard let (code, flags) = table[k] else { throw AgentError.invalidArguments("Unsupported key \(k).") }
             post(code, flags: flags, to: pid)
+        case .menu(let path):
+            guard let bar = attr(AXUIElementCreateApplication(pid), kAXMenuBarAttribute) else { throw AgentError.precondition("\(screen.appName) has no menu bar I can read.") }
+            func norm(_ s: String) -> String { s.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "….").union(.whitespaces)) }
+            var node = bar as! AXUIElement
+            var candidates = Array(children(node).dropFirst())   // never the Apple menu
+            for name in path {
+                guard let next = candidates.first(where: { norm(str($0, kAXTitleAttribute)) == norm(name) }) else {
+                    let options = candidates.map { str($0, kAXTitleAttribute) }.filter { !$0.isEmpty }.prefix(25).joined(separator: ", ")
+                    throw AgentError.precondition("There is no “\(name)” there. Available: \(options)")
+                }
+                node = next
+                candidates = children(node).flatMap { str($0, kAXRoleAttribute) == "AXMenu" ? children($0) : [$0] }
+            }
+            guard candidates.isEmpty else { throw AgentError.precondition("That is a submenu. Name the command inside it.") }
+            guard (attr(node, kAXEnabledAttribute) as? Bool) ?? true else { throw AgentError.precondition("That menu command is greyed out right now.") }
+            guard AXUIElementPerformAction(node, kAXPressAction as CFString) == .success else { throw AgentError.failed("The app did not accept the menu command.") }
         default: break
         }
         try await Task.sleep(for: .milliseconds(450))

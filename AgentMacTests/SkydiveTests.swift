@@ -57,6 +57,32 @@ import Testing
         #expect(isRefuse(eval(.type(1, "hunter2"), screen("com.apple.Safari", [.init(id: 1, role: "AXTextField", label: "Password")]))))
         #expect(isRefuse(eval(.type(1, "4242 4242 4242 4242"), screen("com.apple.Safari", [.init(id: 1, role: "AXTextField", label: "Number")]))))
     }
+    @Test func fullAccessAllowsUnlistedAppsButNotTerminalsOrBlockedOnes() {
+        func v(_ id: String, blocked: Set<String> = []) -> SkyVerdict {
+            SkydivePolicy.evaluate(.click(1), on: screen(id, [.init(id: 1, role: "AXButton", label: "Bold")]), approved: [], blocked: blocked, ownBundleID: "x", fullAccess: true)
+        }
+        #expect(v("com.example.new") == .allow)
+        #expect(isRefuse(v("com.example.new", blocked: ["com.example.new"])))
+        for id in ["com.apple.Terminal", "dev.warp.Warp-Stable", "com.mitchellh.ghostty", "com.apple.systempreferences", "com.1password.1password"] { #expect(isRefuse(v(id))) }
+    }
+    @Test func menus() {
+        let s = screen("com.apple.finder", [])
+        func v(_ t: String) -> SkyVerdict { eval(SkyAction.parse(#"{"action":"menu","path":""# + t + #""}"#)!, s) }
+        #expect(v("File > New Folder") == .allow)
+        #expect(v("View > as List") == .allow)
+        #expect(isAsk(v("File > Move to Trash")))
+        #expect(isAsk(v("Finder > Empty Trash")))
+        #expect(isAsk(v("Message > Send")))
+        #expect(isRefuse(v("Apple > Shut Down")))
+        #expect(isRefuse(v("Finder > Services > Run Script")))
+    }
+    @Test func tiling() {
+        let area = CGRect(x: 0, y: 25, width: 1800, height: 1000)
+        #expect(SkydiveDriver.tiles(2, in: area) == [CGRect(x: 0, y: 25, width: 900, height: 1000), CGRect(x: 900, y: 25, width: 900, height: 1000)])
+        #expect(SkydiveDriver.tiles(3, in: area).map(\.minX) == [0, 600, 1200])
+        #expect(SkydiveDriver.tiles(4, in: area).last == CGRect(x: 900, y: 525, width: 900, height: 500))
+        #expect(SkyAction.parse(#"{"action":"arrange","apps":["Safari","Notes"]}"#) == .arrange(["Safari", "Notes"]))
+    }
     @Test func parsing() {
         #expect(SkyAction.parse(#"Sure! {"action":"open","app":"Notes"} then {"action":"done"}"#) == .open("Notes"))
         #expect(SkyAction.parse("```json\n{\"action\": \"type\", \"id\": \"5\", \"text\": \"a {b}\"}\n```") == .type(5, "a {b}"))
@@ -109,8 +135,12 @@ import Testing
         #expect(done.isEmpty && asked.count == 1)
     }
     @Test func aModelThatLoopsIsStopped() async throws {
-        let (done, _) = try await run([open] + Array(repeating: click, count: 20), label: "Bold", allow: true)
+        let (done, _) = try await run([open] + Array(repeating: click, count: 20), label: "7", allow: true)
         #expect(done.count == 3)
+    }
+    @Test func aNamedButtonIsNotPressedTwiceInARow() async throws {
+        let (done, _) = try await run([open] + Array(repeating: click, count: 20), label: "Export", allow: true)
+        #expect(done == [.click(1)])
     }
 }
 

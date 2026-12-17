@@ -4,7 +4,7 @@ import AppKit
     var window: NSWindow!
     let status = NSTextField(labelWithString: "Ready")
     func applicationDidFinishLaunching(_ n: Notification) {
-        window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 360, height: 220), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 360, height: 220), styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
         window.title = "AgentMac Fixture"
         let export = NSButton(title: "Export", target: self, action: #selector(doExport))
         let name = NSTextField(string: "")

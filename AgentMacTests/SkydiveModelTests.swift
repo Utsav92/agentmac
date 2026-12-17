@@ -25,6 +25,26 @@ struct SkydiveModelTests {
             }
         }
     }
+    actor Arranger: SkyDriving {
+        var asked: [[String]] = []
+        func open(app name: String) async throws -> String { "com.example.app" }
+        func look(bundleID: String) async throws -> SkyScreen { SkyScreen(bundleID: bundleID, appName: "App", window: "", elements: [], focused: nil) }
+        func perform(_ a: SkyAction, on screen: SkyScreen) async throws {}
+        func arrange(apps names: [String]) async throws -> [String] { asked.append(names); return names.isEmpty ? ["Safari", "Notes"] : names }
+    }
+    @Test(arguments: ["Split the screen between Safari and Notes", "put Chrome and Notes side by side", "open multiple windows split on one screen", "show Safari, Notes and Music on one screen"])
+    func splitsTheScreen(_ task: String) async throws {
+        let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: ".build/models-app")
+        let router = ModelRouter(downloader: ModelDownloader(root: root), extraModelDirs: ["qwen3-4b": root.appending(path: "qwen3-4b")])
+        let driver = Arranger()
+        var agent = SkydiveAgent(driver: driver, think: { try await SkydiveController.think(router, $0) }, confirm: { _ in false }, status: { _ in })
+        agent.askEveryStep = { false }; agent.maxSteps = 6
+        let said = try await agent.run(task)
+        let asked = await driver.asked
+        print("SKY \(task) -> \(asked) | \(said)")
+        #expect(asked.count == 1, "should arrange exactly once for: \(task)")
+        await router.unloadAll()
+    }
     @Test(arguments: ["qwen3-4b"])
     func writesAShoppingList(_ id: String) async throws {
         let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: ".build/models-app")

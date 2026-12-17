@@ -64,6 +64,7 @@ struct SettingsView: View {
     @AppStorage(SettingKey.activityHistory) private var activity = true
     @State private var approvedApps = AXPolicy.authorizedApps().sorted()
     @AppStorage(SettingKey.skydiveAskEveryStep) private var skydiveAskEveryStep = false
+    @AppStorage(SettingKey.skydiveFullAccess) private var skydiveFullAccess = true
     @State private var blockedApps = AXPolicy.blockedApps().sorted()
     @State private var message: String?
     @State private var confirmDelete = false
@@ -131,6 +132,8 @@ struct SettingsView: View {
             } }
             Tab("Automation", systemImage: "hand.tap") { form {
                 Section("Skydive") {
+                    Toggle("Full access to all apps", isOn: $skydiveFullAccess)
+                    Text("On: Skydive can use any app, except those on your blocked list, terminals, code and script tools, System Settings and password managers. Off: only the apps under Authorized applications.").font(.caption).foregroundStyle(.secondary)
                     Toggle("Ask before every step", isOn: $skydiveAskEveryStep)
                     Text("Off: opening apps and files, clicking and typing happen without asking, and AgentMac still asks before sending, deleting or buying. Start Skydive with ⌃⌥S, stop it by pressing Esc twice.").font(.caption).foregroundStyle(.secondary)
                 }

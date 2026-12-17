@@ -33,7 +33,8 @@ See [PROGRESS.md](PROGRESS.md). Features that need a macOS privacy grant (screen
 
 Talk (or type) a task and AgentMac works your apps step by step. Start it with `⌃⌥S`, the airplane button next to the message box, or the menu bar. Press `Esc` twice to stop.
 
-- Needs Accessibility permission, the apps listed under Settings → Automation, and works best with the Qwen3 4B model.
+- Needs Accessibility permission, and works best with the Qwen3 4B model. Full access (on by default) lets it use any app that isn't blocked; turn it off to limit it to Settings → Automation → Authorized applications.
+- It can also use menu bar commands and split the screen between 2–4 apps.
 - Opening, clicking and typing run without asking. AgentMac asks before sending, deleting or buying, and before any control it cannot identify. Settings → Automation → Skydive → *Ask before every step* restores full prompting.
 - The rules are enforced in `Automation/Skydive/SkydivePolicy.swift`, not by the model. Label matching is a heuristic and is tuned for English interfaces.
 - Terminal, System Settings and Passwords are never driven. Script Editor, Automator, Shortcuts and IDEs can be opened but not clicked or typed into.

@@ -5,6 +5,12 @@ protocol SkyDriving: Sendable {
     func open(app name: String) async throws -> String
     func look(bundleID: String) async throws -> SkyScreen
     func perform(_ action: SkyAction, on screen: SkyScreen) async throws
+    /// Tiles the apps' windows on the screen and returns the names of the apps it placed.
+    func arrange(apps names: [String]) async throws -> [String]
+}
+
+extension SkyDriving {
+    func arrange(apps names: [String]) async throws -> [String] { throw AgentError.unsupported("Arranging windows is not available here.") }
 }
 
 /// Look, choose one step, check it against the policy, do it, look again.
@@ -16,15 +22,18 @@ struct SkydiveAgent: Sendable {
     var approved: @Sendable () -> Set<String> = { AXPolicy.authorizedApps() }
     var blocked: @Sendable () -> Set<String> = { AXPolicy.blockedApps() }
     var askEveryStep: @Sendable () -> Bool = { UserDefaults.standard.bool(forKey: SettingKey.skydiveAskEveryStep) }
+    var fullAccess: @Sendable () -> Bool = { UserDefaults.standard.bool(forKey: SettingKey.skydiveFullAccess) }
     var ownBundleID = Bundle.main.bundleIdentifier ?? "dev.agentmac.AgentMac"
     var maxSteps = 25
 
     static let instructions = """
     You operate a Mac for the user, one step at a time. Reply with exactly one JSON object and nothing else:
     {"action":"open","app":"Notes"}            open or switch to an app
+    {"action":"arrange","apps":["Safari","Notes"]}   split the screen: open 2 to 4 apps and put their windows side by side. Use "apps":[] if no apps were named
     {"action":"click","id":3}                  press element [3]
     {"action":"type","id":5,"text":"milk"}     type text into element [5]
-    {"action":"key","key":"cmd+n"}             press one of: return tab escape up down left right backspace cmd+n cmd+t cmd+l cmd+f cmd+a
+    {"action":"key","key":"cmd+n"}             press one of: return tab escape up down left right pageup pagedown backspace cmd+n cmd+t cmd+l cmd+f cmd+a cmd+c cmd+v cmd+z
+    {"action":"menu","path":"File > New Folder"}   choose a command from the app's menu bar
     {"action":"done","say":"short summary"}    the task is finished
     {"action":"fail","say":"short reason"}     the task cannot be done
     Rules: do only what TASK says. Use ids from SCREEN. If the right app is not in front, open it first. cmd+n makes a new note, document or window. \
@@ -42,6 +51,7 @@ struct SkydiveAgent: Sendable {
     func run(_ task: String) async throws -> String {
         var bundle: String?
         var history: [String] = []
+        var arranged: [String]?
         var unreadable = 0, last: SkyAction?, repeats = 0
         for _ in 0..<maxSteps {
             try Task.checkCancellation()
@@ -58,6 +68,11 @@ struct SkydiveAgent: Sendable {
                 if unreadable >= 3 { return "The model didn't give me a usable next step. A larger model in Models usually fixes this." }
                 history.append("your last reply was not a valid JSON action"); continue
             }
+            // Pressing the same named button twice in a row is how a small model says "finished"; never press it again.
+            // Short labels are exempt so calculator keys like "1" can repeat.
+            if action == last, case .click(let id) = action, let e = screen?.elements.first(where: { $0.id == id }), e.label.count > 2, !e.isText {
+                return "Done. I clicked “\(e.label)”."
+            }
             repeats = action == last ? repeats + 1 : 0
             last = action
             if repeats >= 3 { return "I kept trying the same step without getting anywhere, so I stopped." }
@@ -68,10 +83,23 @@ struct SkydiveAgent: Sendable {
             case .open(let name):
                 if askEveryStep(), !(await confirm("Open \(name)?")) { return "Okay, I stopped." }
                 await status("Opening \(name)")
-                do { bundle = try await driver.open(app: name); history.append("opened \(name)") }
+                do {
+                    let opened = try await driver.open(app: name)
+                    history.append(opened == bundle ? "\(name) is already open. Do not open it again: click or type on SCREEN, or reply done." : "opened \(name)")
+                    bundle = opened
+                }
                 catch { history.append("could not open \(name): \(error.localizedDescription)") }
+            case .arrange(let names):
+                if let arranged { return "Done. \(arranged.joined(separator: " and ")) are side by side." }
+                if askEveryStep(), !(await confirm("\(Self.describe(action, nil))?")) { return "Okay, I stopped." }
+                await status(Self.describe(action, nil))
+                do {
+                    let placed = try await driver.arrange(apps: names)
+                    arranged = placed
+                    history.append("done: the windows of \(placed.joined(separator: ", ")) are now side by side")
+                } catch { history.append("could not arrange the windows: \(error.localizedDescription)") }
             default:
-                switch SkydivePolicy.evaluate(action, on: screen, approved: approved(), blocked: blocked(), ownBundleID: ownBundleID) {
+                switch SkydivePolicy.evaluate(action, on: screen, approved: approved(), blocked: blocked(), ownBundleID: ownBundleID, fullAccess: fullAccess()) {
                 case .refuse(let why):
                     if screen != nil, SkydivePolicy.openOnly(screen!.bundleID) || AXPolicy.forbiddenBundles.contains(screen!.bundleID) { return why }
                     history.append("not done: \(why)"); continue
@@ -100,7 +128,9 @@ struct SkydiveAgent: Sendable {
         case .click(let id): return "Click \(label(id))"
         case .type(let id, let t): return "Type “\(t.prefix(60))” into \(label(id))"
         case .key(let k): return "Press \(k)"
+        case .menu(let p): return "Choose \(p.joined(separator: " > "))"
         case .open(let n): return "Open \(n)"
+        case .arrange(let n): return n.isEmpty ? "Split the screen" : "Split the screen between \(n.joined(separator: " and "))"
         case .done(let t), .fail(let t): return t
         }
     }
