@@ -65,4 +65,16 @@ struct SkydiveModelTests {
         for w in ["milk", "eggs", "bread"] { #expect(body.lowercased().contains(w), "\(id) did not write \(w)") }
         await model.unloadModel()
     }
+    /// The phrasing that once ended with "Open the app first": the model must open the app itself, then reach the Delete prompt.
+    @Test(arguments: ["Click Delete in the Notes app", "Click the Delete button in the Notes app"])
+    func opensTheAppBeforeClicking(_ task: String) async throws {
+        let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appending(path: ".build/models-app")
+        let router = ModelRouter(downloader: ModelDownloader(root: root), extraModelDirs: ["qwen3-4b": root.appending(path: "qwen3-4b")])
+        var agent = SkydiveAgent(driver: FakeNotes(), think: { try await SkydiveController.think(router, $0) }, confirm: { q in print("SKY asked: \(q)"); return false }, status: { _ in })
+        agent.approved = { ["com.apple.Notes"] }; agent.blocked = { [] }; agent.askEveryStep = { false }; agent.maxSteps = 8
+        let said = try await agent.run(task)
+        print("SKY \(task) -> \(said)")
+        #expect(said == "Okay, I didn't do that.", "got: \(said)")
+        await router.unloadAll()
+    }
 }

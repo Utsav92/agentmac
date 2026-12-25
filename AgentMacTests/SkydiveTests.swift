@@ -97,7 +97,11 @@ import Testing
         var performed: [SkyAction] = []
         let screen: SkyScreen
         init(_ s: SkyScreen) { screen = s }
-        func open(app name: String) async throws -> String { screen.bundleID }
+        var opened: [String] = []
+        var named: String?
+        func setNamed(_ n: String?) { named = n }
+        func appNamed(in task: String) async -> String? { named }
+        func open(app name: String) async throws -> String { opened.append(name); return screen.bundleID }
         func look(bundleID: String) async throws -> SkyScreen { screen }
         func perform(_ action: SkyAction, on screen: SkyScreen) async throws { performed.append(action) }
     }
@@ -137,6 +141,28 @@ import Testing
     @Test func aModelThatLoopsIsStopped() async throws {
         let (done, _) = try await run([open] + Array(repeating: click, count: 20), label: "7", allow: true)
         #expect(done.count == 3)
+    }
+    func runTask(_ task: String, named: String?, replies: [String]) async throws -> (opened: [String], result: String) {
+        let fake = Fake(SkyScreen(bundleID: "com.apple.Notes", appName: "Notes", window: "Notes", elements: [.init(id: 1, role: "AXButton", label: "Bold")]))
+        await fake.setNamed(named)
+        let script = Script(replies)
+        var agent = SkydiveAgent(driver: fake, think: { _ in await script.next() }, confirm: { _ in true }, status: { _ in })
+        agent.approved = { ["com.apple.Notes"] }; agent.blocked = { [] }; agent.askEveryStep = { false }
+        let result = try await agent.run(task)
+        return (await fake.opened, result)
+    }
+    @Test func theNamedAppIsOpenedBeforeTheModelIsAsked() async throws {
+        let r = try await runTask("click Bold in the Notes app", named: "Notes", replies: [click, #"{"action":"done","say":"finished"}"#])
+        #expect(r.opened == ["Notes"] && r.result == "finished")
+    }
+    @Test func finishingWithoutOpeningAnythingIsSentBack() async throws {
+        let r = try await runTask("click Bold", named: nil, replies: [#"{"action":"fail","say":"open the app first"}"#, open, click, #"{"action":"done","say":"finished"}"#])
+        #expect(r.opened == ["Notes"] && r.result == "finished")
+    }
+    @Test func aModelThatKeepsRefusingIsStillStopped() async throws {
+        let fail = #"{"action":"fail","say":"cannot"}"#
+        let r = try await runTask("do something odd", named: nil, replies: [fail, fail, fail])
+        #expect(r.opened.isEmpty && r.result == "cannot")
     }
     @Test func aNamedButtonIsNotPressedTwiceInARow() async throws {
         let (done, _) = try await run([open] + Array(repeating: click, count: 20), label: "Export", allow: true)

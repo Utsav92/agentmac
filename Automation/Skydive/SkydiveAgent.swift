@@ -5,11 +5,15 @@ protocol SkyDriving: Sendable {
     func open(app name: String) async throws -> String
     func look(bundleID: String) async throws -> SkyScreen
     func perform(_ action: SkyAction, on screen: SkyScreen) async throws
+    /// The one installed app the task names, so it can be opened before the model is asked anything.
+    func appNamed(in task: String) async -> String?
     /// Tiles the apps' windows on the screen and returns the names of the apps it placed.
     func arrange(apps names: [String]) async throws -> [String]
 }
 
 extension SkyDriving {
+    /// The one installed app the user's own words name, if exactly one.
+    func appNamed(in task: String) async -> String? { nil }
     func arrange(apps names: [String]) async throws -> [String] { throw AgentError.unsupported("Arranging windows is not available here.") }
 }
 
@@ -52,7 +56,16 @@ struct SkydiveAgent: Sendable {
         var bundle: String?
         var history: [String] = []
         var arranged: [String]?
-        var unreadable = 0, last: SkyAction?, repeats = 0
+        var unreadable = 0, last: SkyAction?, repeats = 0, nudges = 0
+        // A small model asked to "click X in the Y app" may answer without ever opening Y, so open the app the user named first.
+        if let name = await driver.appNamed(in: task) {
+            let go = askEveryStep() ? await confirm("Open \(name)?") : true
+            if go {
+                await status("Opening \(name)")
+                do { bundle = try await driver.open(app: name); history.append("opened \(name)") }
+                catch { history.append("could not open \(name): \(error.localizedDescription)") }
+            }
+        }
         for _ in 0..<maxSteps {
             try Task.checkCancellation()
             var screen: SkyScreen?
@@ -78,8 +91,14 @@ struct SkydiveAgent: Sendable {
             if repeats >= 3 { return "I kept trying the same step without getting anywhere, so I stopped." }
 
             switch action {
-            case .done(let say): return say
-            case .fail(let say): return say
+            case .done(let say), .fail(let say):
+                // Finishing before any app is open means the model skipped the first step; send it back once or twice.
+                if bundle == nil, arranged == nil, nudges < 2 {
+                    nudges += 1
+                    history.append("not finished: no app is open yet. Reply with an open action for the app TASK needs.")
+                    continue
+                }
+                return say
             case .open(let name):
                 if askEveryStep(), !(await confirm("Open \(name)?")) { return "Okay, I stopped." }
                 await status("Opening \(name)")

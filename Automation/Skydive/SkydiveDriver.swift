@@ -12,6 +12,16 @@ actor SkydiveDriver: SkyDriving {
         "AXLink", "AXRow", "AXCell", "AXTab", "AXDisclosureTriangle",
     ]
 
+    func appNamed(in task: String) async -> String? {
+        let text = task.lowercased()
+        let own = Bundle.main.bundleIdentifier
+        let hits = OpenRequest.installedApps().filter { key, info in
+            key.count >= 3 && info.id != own && text.range(of: "\\b" + NSRegularExpression.escapedPattern(for: key) + "\\b", options: .regularExpression) != nil
+        }
+        // Two named apps usually means "split the screen" or a hand-off between apps; leave that to the model.
+        return hits.count == 1 ? hits.values.first?.name : nil
+    }
+
     func open(app name: String) async throws -> String {
         let apps = OpenRequest.installedApps()
         let key = name.lowercased().trimmingCharacters(in: .whitespaces)
